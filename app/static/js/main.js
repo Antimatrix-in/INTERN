@@ -21,6 +21,10 @@ function applyTheme(theme) {
     btn.setAttribute('title', theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode');
     btn.setAttribute('aria-label', theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode');
   });
+  // Update theme label in profile dropdown if present
+  document.querySelectorAll('.theme-status-label').forEach(label => {
+    label.textContent = theme === 'dark' ? 'Dark Mode' : 'Light Mode';
+  });
 }
 
 function toggleAntiMatrixTheme() {
@@ -162,4 +166,96 @@ document.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => alert.remove(), 500);
     }, 6000);
   });
+
+  // 5. Student Profile Dropdown Navigation
+  initProfileDropdown();
 });
+
+// Student Profile Dropdown Functionality
+function initProfileDropdown() {
+  const container = document.getElementById('profileDropdownContainer');
+  const trigger = document.getElementById('profileDropdownTrigger');
+  const menu = document.getElementById('profileDropdownMenu');
+
+  if (!container || !trigger || !menu) return;
+
+  function openDropdown() {
+    container.classList.add('active');
+    trigger.setAttribute('aria-expanded', 'true');
+    menu.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeDropdown() {
+    container.classList.remove('active');
+    trigger.setAttribute('aria-expanded', 'false');
+    menu.setAttribute('aria-hidden', 'true');
+  }
+
+  function toggleDropdown(e) {
+    e.stopPropagation();
+    const isOpen = container.classList.contains('active');
+    if (isOpen) {
+      closeDropdown();
+    } else {
+      openDropdown();
+    }
+  }
+
+  trigger.addEventListener('click', toggleDropdown);
+
+  // Close when clicking outside
+  document.addEventListener('click', (e) => {
+    if (!container.contains(e.target)) {
+      closeDropdown();
+    }
+  });
+
+  // Close when pressing Escape
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && container.classList.contains('active')) {
+      closeDropdown();
+      trigger.focus();
+    }
+  });
+
+  // Keyboard navigation within dropdown
+  const menuItems = menu.querySelectorAll('[role="menuitem"]');
+  trigger.addEventListener('keydown', (e) => {
+    if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && !container.classList.contains('active')) {
+      e.preventDefault();
+      openDropdown();
+      if (menuItems.length > 0) menuItems[0].focus();
+    }
+  });
+
+  menu.addEventListener('keydown', (e) => {
+    const focusable = Array.from(menuItems);
+    const index = focusable.indexOf(document.activeElement);
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = (index + 1) % focusable.length;
+      focusable[next].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prev = (index - 1 + focusable.length) % focusable.length;
+      focusable[prev].focus();
+    } else if (e.key === 'Tab') {
+      closeDropdown();
+    }
+  });
+
+  // Close after selecting My Profile or Sign Out
+  const profileLink = document.getElementById('dropdownProfileLink');
+  const logoutLink = document.getElementById('dropdownLogoutLink');
+  if (profileLink) {
+    profileLink.addEventListener('click', () => {
+      closeDropdown();
+    });
+  }
+  if (logoutLink) {
+    logoutLink.addEventListener('click', () => {
+      closeDropdown();
+    });
+  }
+}

@@ -1,0 +1,111 @@
+import unittest
+from app import create_app, db
+from app.models import User, Student
+
+
+class ProfileDropdownNavigationTestCase(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app()
+        self.app.config['TESTING'] = True
+        self.app.config['WTF_CSRF_ENABLED'] = False
+        self.client = self.app.test_client()
+        self.app_context = self.app.app_context()
+        self.app_context.push()
+
+        # Find or use existing student and admin
+        self.student = Student.query.first()
+        self.admin = User.query.filter_by(role='admin').first() or User.query.filter_by(role='super_admin').first()
+
+    def tearDown(self):
+        self.app_context.pop()
+
+    def login_student(self):
+        with self.client.session_transaction() as sess:
+            sess['_user_id'] = str(self.student.user_id)
+            sess['auth_realm'] = 'employee'
+
+    def login_admin(self):
+        with self.client.session_transaction() as sess:
+            sess['_user_id'] = str(self.admin.id)
+            sess['auth_realm'] = 'admin'
+
+    def test_student_dashboard_has_profile_dropdown(self):
+        self.login_student()
+        response = self.client.get('/dashboard')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+
+        # 1. Profile dropdown container & trigger
+        self.assertIn('id="profileDropdownContainer"', html)
+        self.assertIn('id="profileDropdownTrigger"', html)
+        self.assertIn('aria-haspopup="true"', html)
+        self.assertIn('aria-expanded="false"', html)
+
+        # 2. Student identity in header & dropdown
+        self.assertIn(self.student.user.full_name, html)
+        expected_uid = self.student.student_uid or self.student.user.employee_id
+        self.assertIn(expected_uid, html)
+
+        # 3. My Profile link pointing to /profile
+        self.assertIn('href="/profile"', html)
+        self.assertIn('id="dropdownProfileLink"', html)
+        self.assertIn('My Profile', html)
+
+        # 4. Theme / Appearance toggle inside dropdown
+        self.assertIn('id="dropdownThemeToggle"', html)
+        self.assertIn('theme-toggle-btn', html)
+        self.assertIn('Appearance', html)
+
+        # 5. Distinguishable Sign Out option inside dropdown
+        self.assertIn('href="/logout"', html)
+        self.assertIn('id="dropdownLogoutLink"', html)
+        self.assertIn('dropdown-logout-item', html)
+        self.assertIn('Sign Out', html)
+
+    def test_student_profile_page_preserves_enrollment_details(self):
+        self.login_student()
+        response = self.client.get('/profile')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+
+        # Profile heading and official internship info preserved
+        self.assertIn('Intern Profile & Enrollment Details', html)
+        self.assertIn('OFFICIAL INTERNSHIP INFORMATION', html)
+        self.assertIn(self.student.user.full_name, html)
+        self.assertIn(self.student.user.email, html)
+        self.assertIn(self.student.degree, html)
+        self.assertIn(self.student.roll_number, html)
+
+        # Profile page also contains the profile dropdown
+        self.assertIn('id="profileDropdownContainer"', html)
+        self.assertIn('id="profileDropdownTrigger"', html)
+
+    def test_admin_dashboard_navigation_unaffected(self):
+        self.login_admin()
+        response = self.client.get('/admin/dashboard')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+
+        # Admin should NOT have the student profile dropdown
+        self.assertNotIn('id="profileDropdownContainer"', html)
+        self.assertNotIn('id="profileDropdownTrigger"', html)
+        # Admin retains its own navigation
+        self.assertIn('ADMIN', html)
+        self.assertIn('Sign Out', html)
+
+    def test_all_student_routes_render_profile_dropdown(self):
+        self.login_student()
+        routes = ['/dashboard', '/weekly-progress', '/submissions', '/documents', '/meetings', '/notifications', '/profile']
+        for route in routes:
+            response = self.client.get(route)
+            self.assertEqual(response.status_code, 200, f'Route {route} failed with {response.status_code}')
+            html = response.get_data(as_text=True)
+            self.assertIn('id="profileDropdownContainer"', html, f'Route {route} missing profile dropdown container')
+            self.assertIn('id="profileDropdownTrigger"', html, f'Route {route} missing profile dropdown trigger')
+            self.assertIn('id="dropdownProfileLink"', html, f'Route {route} missing profile link in dropdown')
+            self.assertIn('id="dropdownThemeToggle"', html, f'Route {route} missing theme toggle in dropdown')
+            self.assertIn('id="dropdownLogoutLink"', html, f'Route {route} missing logout link in dropdown')
+
+
+if __name__ == '__main__':
+    unittest.main()
