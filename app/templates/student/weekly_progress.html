@@ -14,11 +14,16 @@
 <div class="card" style="margin-bottom: 2rem;">
   <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 0.75rem;">
     <div>
-      <span style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; color: var(--text-muted);">Overall Project Completion</span>
-      <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--primary-light);">{{ assignment.progress_percent }}% Completed</h3>
+      <span style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; color: var(--text-muted);">Overall Internship Progress</span>
+      <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--primary-light);">{{ assignment.progress_percent }}% Approved</h3>
     </div>
-    <div style="font-size: 0.85rem; color: var(--text-muted);">
-      {{ assignment.project.title }} ({{ assignment.project.project_code }})
+    <div style="font-size: 0.85rem; color: var(--text-muted); text-align: right;">
+      <div>{{ assignment.project.title }} ({{ assignment.project.project_code }})</div>
+      {% if deadline_ctx %}
+        <div class="mono" style="font-size: 0.78rem; margin-top: 0.25rem;">
+          {{ deadline_ctx.start_date_str }} → {{ deadline_ctx.end_date_str }} • {{ deadline_ctx.timeline_progress_percent }}% Timeline Elapsed
+        </div>
+      {% endif %}
     </div>
   </div>
   <div class="progress-track" style="height: 10px;">
@@ -29,34 +34,54 @@
 <!-- Roadmap List -->
 <div style="display: flex; flex-direction: column; gap: 1.25rem;">
   {% for m in milestones %}
-    <div class="card" style="margin-bottom: 0; {% if m.status in ['COMPLETED', 'APPROVED'] %}border-color: rgba(16, 185, 129, 0.3);{% elif m.status == 'AVAILABLE' %}border-color: var(--primary);{% else %}opacity: 0.75;{% endif %}">
+    {% set w_info = deadline_ctx.milestone_deadlines.get(m.id) if deadline_ctx and deadline_ctx.milestone_deadlines else None %}
+    <div class="card" style="margin-bottom: 0; {% if (w_info and w_info.is_approved) or m.status in ['COMPLETED', 'APPROVED'] %}border-color: rgba(16, 185, 129, 0.3);{% elif w_info and w_info.is_overdue %}border-color: rgba(220, 38, 38, 0.38);{% elif m.status == 'AVAILABLE' %}border-color: var(--primary);{% else %}opacity: 0.85;{% endif %}">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
         <div style="display: flex; gap: 1.25rem; align-items: flex-start;">
-          <div style="width: 44px; height: 44px; border-radius: var(--radius-sm); background: var(--bg-surface-elevated); border: 1px solid var(--border-medium); display: flex; align-items: center; justify-content: center; font-weight: 800; font-family: var(--font-mono); color: {% if m.status in ['COMPLETED', 'APPROVED'] %}var(--primary-light){% elif m.status == 'AVAILABLE' %}var(--accent-cyan){% else %}var(--text-subtle){% endif %}; flex-shrink: 0;">
+          <div style="width: 44px; height: 44px; border-radius: var(--radius-sm); background: var(--bg-surface-elevated); border: 1px solid var(--border-medium); display: flex; align-items: center; justify-content: center; font-weight: 800; font-family: var(--font-mono); color: {% if (w_info and w_info.is_approved) or m.status in ['COMPLETED', 'APPROVED'] %}var(--primary-light){% elif w_info and w_info.is_overdue %}#DC2626{% elif m.status == 'AVAILABLE' %}var(--accent-cyan){% else %}var(--text-subtle){% endif %}; flex-shrink: 0;">
             W{{ m.week_number }}
           </div>
 
           <div>
             <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.35rem; flex-wrap: wrap;">
               <h3 style="font-size: 1.15rem; font-weight: 700;">{{ m.title }}</h3>
-              {% if m.status in ['COMPLETED', 'APPROVED'] %}
-                <span class="status-badge badge-completed">Completed</span>
-              {% elif m.status in ['AVAILABLE', 'IN_PROGRESS'] %}
-                <span class="status-badge badge-available">Available</span>
-              {% elif m.status in ['SUBMITTED', 'UNDER_REVIEW'] %}
-                <span class="status-badge badge-submitted">Under Review</span>
-              {% elif m.status == 'REVISION_REQUIRED' %}
-                <span class="status-badge badge-revision">Revision Required</span>
+              {% if w_info %}
+                {% if w_info.is_approved %}
+                  <span class="status-badge badge-completed">Approved</span>
+                {% elif w_info.is_submitted %}
+                  <span class="status-badge badge-submitted">{{ w_info.status_label }}</span>
+                {% elif w_info.is_overdue %}
+                  <span class="status-badge badge-revision">Overdue • {{ w_info.overdue_days }} day{{ 's' if w_info.overdue_days != 1 else '' }}</span>
+                {% elif w_info.is_revision %}
+                  <span class="status-badge badge-revision">Revision Required</span>
+                {% elif w_info.is_upcoming %}
+                  <span class="status-badge badge-locked">Upcoming 🔒</span>
+                {% else %}
+                  <span class="status-badge badge-available">{{ w_info.status_label }} • {{ w_info.countdown_text }}</span>
+                {% endif %}
               {% else %}
-                <span class="status-badge badge-locked">Locked 🔒</span>
+                {% if m.status in ['COMPLETED', 'APPROVED'] %}
+                  <span class="status-badge badge-completed">Approved</span>
+                {% elif m.status in ['AVAILABLE', 'IN_PROGRESS'] %}
+                  <span class="status-badge badge-available">In Progress</span>
+                {% elif m.status in ['SUBMITTED', 'UNDER_REVIEW'] %}
+                  <span class="status-badge badge-submitted">Under Review</span>
+                {% elif m.status in ['REVISION_REQUIRED', 'REDO_REQUIRED'] %}
+                  <span class="status-badge badge-revision">Revision Required</span>
+                {% else %}
+                  <span class="status-badge badge-locked">Upcoming 🔒</span>
+                {% endif %}
               {% endif %}
             </div>
             <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.75rem; line-height: 1.5;">
               {{ m.objective }}
             </p>
 
-            <div style="display: flex; gap: 1.5rem; font-size: 0.8rem; color: var(--text-subtle);">
-              <span>📋 {{ m.total_tasks_count }} Tasks</span>
+            <div style="display: flex; gap: 1.25rem; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-subtle);">
+              {% if w_info %}
+                <span class="mono">📅 {{ w_info.start_date_str }} → Due {{ w_info.deadline_date_str }}</span>
+              {% endif %}
+              <span>📋 {{ m.completed_tasks_count }} / {{ m.total_tasks_count }} Tasks ({{ w_info.task_progress_percent if w_info else 0 }}%)</span>
               <span>📦 {{ m.deliverables|length }} Deliverables</span>
               {% if m.approved_at %}
                 <span style="color: var(--primary-light);">✓ Approved on {{ m.approved_at.strftime('%d %b %Y') if m.approved_at.strftime is defined else m.approved_at }}</span>
@@ -72,7 +97,7 @@
             </a>
           {% else %}
             <button class="btn btn-secondary btn-sm disabled" disabled>
-              Locked
+              Locked (Complete Week {{ m.week_number - 1 }})
             </button>
           {% endif %}
         </div>

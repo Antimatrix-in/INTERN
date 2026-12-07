@@ -153,20 +153,20 @@
           {% endif %}
         </div>
 
-        <!-- Visual Progress Indicator -->
+        <!-- Visual Progress Indicators (Distinguished: Period Elapsed vs Week Tasks) -->
         <div class="countdown-progress-block">
           <div class="countdown-progress-labels">
             <span>
               {% if aw.is_approved %}
-                Week Approved & Completed
+                Week Period Completed
               {% elif aw.is_submitted %}
                 Submitted {{ aw.submitted_at_str or '' }} — Awaiting Review
               {% elif aw.is_upcoming %}
                 Scheduled for {{ aw.start_date_str }}
               {% elif aw.is_overdue %}
-                Deadline Passed ({{ aw.deadline_date_str }})
+                Period Deadline Passed ({{ aw.deadline_date_str }})
               {% else %}
-                Week Timeline Progress (Day {{ [aw.elapsed_days + 1, aw.span_days] | min }} of {{ aw.span_days }})
+                Week Period Elapsed (Day {{ [aw.elapsed_days + 1, aw.span_days] | min }} of {{ aw.span_days }})
               {% endif %}
             </span>
             <span class="mono">{{ aw.week_time_progress }}%</span>
@@ -174,6 +174,15 @@
           <div class="countdown-progress-track">
             <div class="countdown-progress-fill countdown-fill-{{ aw.countdown_state }}" style="width: {{ aw.week_time_progress }}%;"></div>
           </div>
+          {% if aw.total_tasks_count > 0 %}
+          <div class="countdown-progress-labels" style="margin-top: 0.55rem;">
+            <span>Week Task Completion ({{ aw.completed_tasks_count }} / {{ aw.total_tasks_count }} tasks)</span>
+            <span class="mono">{{ aw.task_progress_percent }}%</span>
+          </div>
+          <div class="countdown-progress-track">
+            <div class="countdown-progress-fill" style="width: {{ aw.task_progress_percent }}%; background: var(--brand-primary);"></div>
+          </div>
+          {% endif %}
         </div>
       </div>
 
@@ -280,10 +289,10 @@
   </div>
   {% endif %}
 
-  <!-- 4. Simplified Overall Progress -->
+  <!-- 4. Overall Internship Progress -->
   <div style="margin-bottom: 1.75rem;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-      <span style="font-size: 0.85rem; font-weight: 700; color: var(--text-main); letter-spacing: 0.04em; text-transform: uppercase;">OVERALL PROGRESS</span>
+      <span style="font-size: 0.85rem; font-weight: 700; color: var(--text-main); letter-spacing: 0.04em; text-transform: uppercase;">OVERALL INTERNSHIP PROGRESS</span>
       <span class="mono" style="font-size: 0.85rem; font-weight: 700; color: var(--brand-primary);">{{ progress_percent }}%</span>
     </div>
     <div style="height: 6px; background: var(--border-medium); border-radius: 9999px; overflow: hidden;">
@@ -373,6 +382,13 @@
               <a href="{{ url_for('student.week_detail', milestone_id=m.id) }}" class="btn btn-outline-info btn-sm" style="font-size: 0.8rem; padding: 0.35rem 0.85rem; font-weight: 600;">
                 {{ w_info.status_label if w_info else 'Under Review' }} →
               </a>
+            {% elif w_info and w_info.is_locked %}
+              <div style="display: inline-flex; align-items: center; gap: 0.55rem;">
+                <span class="roadmap-available-text {% if w_info.is_overdue %}roadmap-overdue-text{% endif %}">
+                  {{ w_info.status_label | upper }}
+                </span>
+                <span class="roadmap-locked-text" title="Unlock requires completion of previous week">🔒 Pending Week {{ m.week_number - 1 }}</span>
+              </div>
             {% else %}
               <div style="display: inline-flex; align-items: center; gap: 0.75rem;">
                 <span class="roadmap-available-text {% if w_info and w_info.is_overdue %}roadmap-overdue-text{% endif %}">

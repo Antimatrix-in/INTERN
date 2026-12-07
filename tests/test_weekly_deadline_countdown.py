@@ -16,8 +16,10 @@ from app.models import (
 from app.services.deadline_service import (
     build_student_deadline_context,
     generate_weekly_periods,
+    get_portal_today,
     parse_portal_date,
     sync_deadline_notifications,
+    to_portal_date,
 )
 
 
@@ -190,8 +192,9 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
         milestones = [
             self._make_dummy_milestone(1, status='AVAILABLE'),
             self._make_dummy_milestone(2, status='LOCKED'),
+            self._make_dummy_milestone(3, status='LOCKED'),
         ]
-        # Deadline is Sep 8; check on Sep 12 -> 4 days overdue
+        # Deadline is Sep 8; check on Sep 12 -> W1 is 4 days overdue, W2 (Sep 8-15) is active, W3 (Sep 15-22) is Upcoming
         ctx = build_student_deadline_context(student, internship, milestones=milestones, today=date(2026, 9, 12))
         aw = ctx['active_week']
         self.assertEqual(aw['status_key'], 'OVERDUE')
@@ -201,8 +204,9 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
         self.assertEqual(aw['overdue_days'], 4)
         self.assertIn('4 days', aw['countdown_text'])
         self.assertEqual(aw['reminder_kind'], 'overdue')
-        # Week 2 stays Upcoming
-        self.assertTrue(ctx['timeline_weeks'][1]['is_upcoming'])
+        self.assertFalse(ctx['timeline_weeks'][1]['is_upcoming'])
+        self.assertEqual(ctx['timeline_weeks'][1]['days_remaining'], 3)
+        self.assertTrue(ctx['timeline_weeks'][2]['is_upcoming'])
 
     def test_05_durations_1m_2m_3m_midmonth_and_leap_year(self):
         """Support 1-month, 2-month, 3-month, mid-month starts, month boundaries, and leap years."""
@@ -312,6 +316,106 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             Notification.query.filter_by(user_id=user.id).filter(
                 Notification.title.like('Week 1 Assignment Due Tomorrow%')
             ).delete(synchronize_session=False)
+            db.session.commit()
+
+    def test_08_past_internship_all_unsubmitted_weeks_show_overdue_not_upcoming(self):
+        """
+        Scenario from bug report: Start 20 Sep 2026, End 20 Oct 2026, W1 due 27 Sep 2026, today 07 Dec 2026.
+        Weeks 1, 2, 3, and 4 are all past deadline and unsubmitted -> all MUST display Overdue, NOT Upcoming.
+        """
+        student = self._make_dummy_student(1)
+        internship = self._make_dummy_internship('20 Sep 2026', '20 Oct 2026', duration_months=1, student_id=1)
+        milestones = [
+            self._make_dummy_milestone(1, status='AVAILABLE', due_at=datetime(2026, 9, 27, 0, 0)),
+            self._make_dummy_milestone(2, status='LOCKED'),
+            self._make_dummy_milestone(3, status='LOCKED'),
+            self._make_dummy_milestone(4, status='LOCKED'),
+        ]
+        today_dec = date(2026, 12, 7)
+        ctx = build_student_deadline_context(student, internship, milestones=milestones, today=today_dec)
+
+        self.assertEqual(ctx['timeline_progress_percent'], 100)
+        expected_overdue = [(1, 71), (2, 64), (3, 57), (4, 48)]
+        for week_entry, (exp_w, exp_days) in zip(ctx['timeline_weeks'], expected_overdue):
+            self.assertEqual(week_entry['week_number'], exp_w)
+            self.assertEqual(week_entry['status_key'], 'OVERDUE', f"Week {exp_w} should be OVERDUE")
+            self.assertEqual(week_entry['status_label'], 'Overdue')
+            self.assertFalse(week_entry['is_upcoming'], f"Week {exp_w} must not be Upcoming")
+            self.assertFalse(week_entry['is_approved'])
+            self.assertEqual(week_entry['overdue_days'], exp_days)
+
+    def test_09_mixed_statuses_and_distinguished_progress_metrics(self):
+        """Mixed past statuses (Approved, Under Review, Submitted, Overdue) and separated metrics."""
+        student = self._make_dummy_student(1)
+        internship = self._make_dummy_internship('20 Sep 2026', '20 Oct 2026', duration_months=1, student_id=1)
+        m1 = self._make_dummy_milestone(1, status='APPROVED', approved_at=datetime(2026, 9, 26))
+        m2 = self._make_dummy_milestone(2, status='UNDER_REVIEW', sub_status='UNDER_REVIEW', submitted_at=datetime(2026, 10, 3))
+        m3 = self._make_dummy_milestone(3, status='SUBMITTED', sub_status='SUBMITTED', submitted_at=datetime(2026, 10, 10))
+        m4 = self._make_dummy_milestone(4, status='LOCKED')
+        m4.completed_tasks_count = 1
+        m4.total_tasks_count = 4
+        mock_assignment = type('Assignment', (), {'internship_id': 999, 'progress_percent': 25})()
+
+        ctx = build_student_deadline_context(
+            student, internship, assignment=mock_assignment, milestones=[m1, m2, m3, m4], today=date(2026, 12, 7)
+        )
+        statuses = [w['status_key'] for w in ctx['timeline_weeks']]
+        self.assertEqual(statuses, ['APPROVED', 'UNDER_REVIEW', 'SUBMITTED', 'OVERDUE'])
+        # Three metrics stay distinct: Timeline Elapsed (100%) != Overall Internship Progress (25%) != W4 Tasks (25%)
+        self.assertEqual(ctx['timeline_progress_percent'], 100)
+        self.assertEqual(ctx['overall_progress_percent'], 25)
+        self.assertEqual(ctx['timeline_weeks'][3]['task_progress_percent'], 25)
+
+    def test_10_timezone_boundary_consistency(self):
+        """UTC naive due_at timestamps convert consistently into configured APP_TIMEZONE."""
+        # 2026-12-07 20:00 UTC is 2026-12-08 01:30 in Asia/Kolkata
+        ref_utc = datetime(2026, 12, 7, 20, 0, 0)
+        due_utc = ref_utc + timedelta(days=7)  # 2026-12-14 20:00 UTC (2026-12-15 01:30 IST)
+
+        today_utc = get_portal_today(tz_name='UTC', reference_dt=ref_utc)
+        due_date_utc = to_portal_date(due_utc, tz_name='UTC')
+        self.assertEqual((due_date_utc - today_utc).days, 7)
+
+        today_ist = get_portal_today(tz_name='Asia/Kolkata', reference_dt=ref_utc)
+        due_date_ist = to_portal_date(due_utc, tz_name='Asia/Kolkata')
+        self.assertEqual(today_ist, date(2026, 12, 8))
+        self.assertEqual(due_date_ist, date(2026, 12, 15))
+        self.assertEqual((due_date_ist - today_ist).days, 7)
+
+    def test_11_dashboard_and_weekly_progress_render_synchronized_overdue_statuses(self):
+        """Both /dashboard and /weekly-progress show Overdue (never Upcoming) for past unsubmitted weeks."""
+        student = Student.query.filter_by(student_uid='AM-INT-2026-001').first()
+        internship = student.active_internship
+        assignment = internship.active_assignment
+        milestones = assignment.weekly_milestones.order_by(WeeklyMilestone.week_number.asc()).all()
+
+        orig_start, orig_end = internship.start_date, internship.end_date
+        orig_w1_due, orig_w1_status = milestones[0].due_at, milestones[0].status
+        try:
+            internship.start_date = '01 Sep 2026'
+            internship.end_date = '30 Sep 2026'
+            milestones[0].status = 'AVAILABLE'
+            milestones[0].due_at = datetime(2026, 9, 8, 0, 0)
+            db.session.commit()
+
+            self._login_student(student.user_id)
+            dash_html = self.client.get('/dashboard').get_data(as_text=True)
+            wp_html = self.client.get('/weekly-progress').get_data(as_text=True)
+
+            # Neither dashboard timeline/roadmap nor weekly-progress should label past Sep 2026 weeks as Upcoming
+            timeline_block = dash_html.split('INTERNSHIP WEEKLY TIMELINE')[1].split('<!-- 3. Assigned Project Section -->')[0]
+            self.assertNotIn('Upcoming', timeline_block)
+            self.assertIn('Overdue', timeline_block)
+
+            roadmap_block = dash_html.split('WEEKLY ROADMAP')[1].split('<style>')[0]
+            self.assertNotIn('Upcoming', roadmap_block)
+            self.assertIn('OVERDUE', roadmap_block)
+
+            self.assertNotIn('Upcoming 🔒', wp_html)
+            self.assertIn('Overdue •', wp_html)
+        finally:
+            internship.start_date, internship.end_date = orig_start, orig_end
+            milestones[0].due_at, milestones[0].status = orig_w1_due, orig_w1_status
             db.session.commit()
 
 

@@ -262,24 +262,20 @@ def _format_week_entry(
     is_revision = (not is_approved) and (not is_submitted) and (raw_status in REVISION_STATUSES)
     is_locked = (milestone is not None and raw_status == 'LOCKED')
 
-    # Upcoming behavior: do not activate countdown prematurely for locked or future calendar weeks
-    if milestone is None:
-        if today < period_start:
-            is_upcoming = True
-            is_active_window = False
-        else:
-            is_upcoming = False
-            is_active_window = True
+    # Date-driven period synchronization:
+    # - Upcoming ONLY when the scheduled period starts strictly in the future (today < period_start)
+    #   and the milestone has not been explicitly unlocked early by a mentor/admin.
+    # - Once today >= period_start (including past deadlines today > period_end), never show Upcoming.
+    is_explicitly_unlocked = (
+        milestone is not None
+        and raw_status in {'AVAILABLE', 'IN_PROGRESS', 'REDO_REQUIRED', 'REVISION_REQUIRED'}
+    )
+    if today < period_start and not is_explicitly_unlocked:
+        is_upcoming = True
+        is_active_window = False
     else:
-        if is_locked and not (allow_calendar_activation and today >= period_start):
-            is_upcoming = True
-            is_active_window = False
-        elif is_locked and allow_calendar_activation and today >= period_start:
-            is_upcoming = False
-            is_active_window = True
-        else:
-            is_upcoming = False
-            is_active_window = not (is_approved or is_submitted)
+        is_upcoming = False
+        is_active_window = not (is_approved or is_submitted)
 
     days_remaining = (period_end - today).days
     overdue_days = abs(days_remaining) if days_remaining < 0 else 0
@@ -372,6 +368,13 @@ def _format_week_entry(
                 f'Week {week_number} ({title}) passed its deadline ({period_end.strftime("%d %b %Y")}) and is {overdue_days} {day_word} overdue.'
             )
 
+    total_tasks = milestone.total_tasks_count if milestone else 0
+    completed_tasks = milestone.completed_tasks_count if milestone else 0
+    if total_tasks > 0:
+        task_progress_percent = int(round((completed_tasks / total_tasks) * 100))
+    else:
+        task_progress_percent = 100 if is_approved else 0
+
     return {
         'week_number': week_number,
         'milestone_id': milestone.id if milestone else None,
@@ -383,11 +386,13 @@ def _format_week_entry(
         'start_date_str': period_start.strftime('%d %b %Y'),
         'deadline_date_str': period_end.strftime('%d %b %Y'),
         'is_custom_deadline': is_custom_deadline,
+        'is_locked': is_locked,
         'days_remaining': days_remaining,
         'overdue_days': overdue_days,
         'span_days': span_days,
         'elapsed_days': elapsed_days,
         'week_time_progress': week_time_progress,
+        'task_progress_percent': task_progress_percent,
         'status_key': status_key,
         'status_label': status_label,
         'countdown_state': countdown_state,
@@ -405,8 +410,8 @@ def _format_week_entry(
         'reminder_kind': reminder_kind,
         'reminder_title': reminder_title,
         'reminder_message': reminder_message,
-        'completed_tasks_count': milestone.completed_tasks_count if milestone else 0,
-        'total_tasks_count': milestone.total_tasks_count if milestone else 0,
+        'completed_tasks_count': completed_tasks,
+        'total_tasks_count': total_tasks,
     }
 
 
@@ -542,6 +547,13 @@ def build_student_deadline_context(
         timeline_progress_percent = int(round((elapsed_total_days / total_days) * 100))
 
     completed_weeks_count = sum(1 for w in timeline_weeks if w['is_approved'])
+    total_weeks_count = len(timeline_weeks)
+    if assignment is not None and getattr(assignment, 'progress_percent', None) is not None:
+        overall_progress_percent = int(assignment.progress_percent)
+    elif total_weeks_count > 0:
+        overall_progress_percent = int(round((completed_weeks_count / total_weeks_count) * 100))
+    else:
+        overall_progress_percent = 0
 
     return {
         'today': resolved_today,
@@ -551,9 +563,10 @@ def build_student_deadline_context(
         'start_date_str': start_dt.strftime('%d %b %Y'),
         'end_date_str': end_dt.strftime('%d %b %Y'),
         'duration_months': duration_months,
-        'total_weeks': len(timeline_weeks),
+        'total_weeks': total_weeks_count,
         'completed_weeks_count': completed_weeks_count,
         'timeline_progress_percent': timeline_progress_percent,
+        'overall_progress_percent': overall_progress_percent,
         'active_week': active_week,
         'timeline_weeks': timeline_weeks,
         'milestone_deadlines': milestone_deadlines,
