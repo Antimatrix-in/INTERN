@@ -62,6 +62,28 @@ class ProfileDropdownNavigationTestCase(unittest.TestCase):
         self.assertIn('dropdown-logout-item', html)
         self.assertIn('Sign Out', html)
 
+        # 6. Legacy standalone header controls are removed from student topbar
+        topbar_section = html.split('<header class="portal-topbar">')[1].split('</header>')[0]
+        self.assertNotIn(f'ID: {expected_uid}', topbar_section)
+        self.assertNotIn('class="btn btn-secondary btn-sm" title="Sign Out"', topbar_section)
+        # Only one theme-toggle-btn (the one inside the dropdown menu)
+        self.assertEqual(topbar_section.count('theme-toggle-btn'), 1)
+
+    def test_logout_from_dropdown_clears_session(self):
+        self.login_student()
+        # Verify dashboard is accessible before logout
+        res = self.client.get('/dashboard')
+        self.assertEqual(res.status_code, 200)
+
+        # Follow backend /logout endpoint
+        logout_res = self.client.get('/logout', follow_redirects=False)
+        self.assertIn(logout_res.status_code, (302, 303))
+
+        # Verify protected routes are no longer accessible
+        after_res = self.client.get('/dashboard', follow_redirects=False)
+        self.assertEqual(after_res.status_code, 302)
+        self.assertIn('/login', after_res.location)
+
     def test_student_profile_page_preserves_enrollment_details(self):
         self.login_student()
         response = self.client.get('/profile')

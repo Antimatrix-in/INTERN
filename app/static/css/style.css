@@ -2111,6 +2111,10 @@ textarea.form-control {
   z-index: 1;
 }
 
+.portal-topbar > .topbar-right {
+  z-index: 20;
+}
+
 /* ==========================================================================
    Dark Mode Master Rules (Obsidian & Matrix Cyber Theme)
    ========================================================================== */
@@ -2644,9 +2648,33 @@ textarea.form-control {
   color: var(--brand-primary);
 }
 
-/* Theme Item Specifics */
-.dropdown-theme-item {
+/* Theme Item Specifics — Reset standalone .theme-toggle-btn sizing/box rules */
+.dropdown-menu-item.dropdown-theme-item {
   position: relative;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  overflow: visible;
+  justify-content: flex-start;
+  color: var(--text-main);
+}
+
+.dropdown-menu-item.dropdown-theme-item:hover,
+.dropdown-menu-item.dropdown-theme-item:focus-visible {
+  background: rgba(16, 185, 129, 0.08);
+  border: none;
+  color: var(--brand-primary);
+  transform: translateX(2px);
+  box-shadow: none;
+}
+
+.dropdown-menu-item.dropdown-theme-item:active {
+  transform: translateX(2px);
 }
 
 .dropdown-theme-item .theme-icon-sun {
@@ -2657,8 +2685,29 @@ textarea.form-control {
   display: block;
 }
 
+[data-theme="dark"] .dropdown-menu-item.dropdown-theme-item {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #E2E8F0;
+}
+
+[data-theme="dark"] .dropdown-menu-item.dropdown-theme-item:hover,
+[data-theme="dark"] .dropdown-menu-item.dropdown-theme-item:focus-visible {
+  background: rgba(166, 253, 58, 0.12);
+  border: none;
+  color: #A6FD3A;
+  transform: translateX(2px);
+  box-shadow: none;
+}
+
 [data-theme="dark"] .dropdown-theme-item .theme-icon-sun {
   display: block;
+  color: inherit;
+}
+
+[data-theme="dark"] .dropdown-menu-item.dropdown-theme-item:hover .theme-icon-sun {
+  transform: rotate(25deg);
 }
 
 [data-theme="dark"] .dropdown-theme-item .theme-icon-moon {

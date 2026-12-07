@@ -112,6 +112,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const backdrop = document.getElementById('sidebarBackdrop') || document.querySelector('.sidebar-backdrop');
 
   function openPortalSidebar() {
+    const profileContainer = document.getElementById('profileDropdownContainer');
+    const profileTrigger = document.getElementById('profileDropdownTrigger');
+    const profileMenu = document.getElementById('profileDropdownMenu');
+    if (profileContainer && profileContainer.classList.contains('active')) {
+      profileContainer.classList.remove('active');
+      if (profileTrigger) profileTrigger.setAttribute('aria-expanded', 'false');
+      if (profileMenu) profileMenu.setAttribute('aria-hidden', 'true');
+    }
     if (sidebar) sidebar.classList.add('is-open');
     if (backdrop) backdrop.classList.add('is-open');
     document.body.classList.add('sidebar-active');
