@@ -12,6 +12,7 @@ from app.models import (
     WeeklyTask, WeeklySubmission, Meeting, Notification
 )
 from app.services.mentor_service import get_approved_mentors, APPROVED_MENTOR_EMAILS
+from app.services.deadline_service import build_student_deadline_context, sync_deadline_notifications
 
 student_bp = Blueprint('student', __name__)
 
@@ -198,6 +199,17 @@ def dashboard():
         status='SCHEDULED'
     ).order_by(Meeting.id.asc()).first()
 
+    deadline_ctx = build_student_deadline_context(
+        student=student,
+        internship=internship,
+        assignment=assignment,
+        milestones=milestones
+    )
+    try:
+        sync_deadline_notifications(current_user, deadline_ctx)
+    except Exception:
+        db.session.rollback()
+
     notifications = current_user.notifications.limit(5).all()
     progress_percent = assignment.progress_percent if assignment else 0
 
@@ -211,7 +223,8 @@ def dashboard():
         current_milestone=current_milestone,
         upcoming_meeting=upcoming_meeting,
         notifications=notifications,
-        progress_percent=progress_percent
+        progress_percent=progress_percent,
+        deadline_ctx=deadline_ctx
     )
 
 
@@ -289,12 +302,20 @@ def weekly_progress():
             m._preloaded_total_tasks_count = totals.get(m.id, 0)
             m._preloaded_completed_tasks_count = completed.get(m.id, 0)
 
+    deadline_ctx = build_student_deadline_context(
+        student=student,
+        internship=internship,
+        assignment=assignment,
+        milestones=milestones
+    )
+
     return render_template(
         'student/weekly_progress.html',
         student=student,
         internship=internship,
         assignment=assignment,
-        milestones=milestones
+        milestones=milestones,
+        deadline_ctx=deadline_ctx
     )
 
 

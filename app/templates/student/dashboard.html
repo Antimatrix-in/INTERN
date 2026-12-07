@@ -57,7 +57,13 @@
     <div class="analytics-card">
       <div class="analytics-label">CURRENT WEEK</div>
       <div class="analytics-value">
-        {% if current_milestone %}Week {{ current_milestone.week_number }}{% else %}Week 1{% endif %}
+        {% if deadline_ctx and deadline_ctx.active_week %}
+          Week {{ deadline_ctx.active_week.week_number }}
+        {% elif current_milestone %}
+          Week {{ current_milestone.week_number }}
+        {% else %}
+          Week 1
+        {% endif %}
       </div>
     </div>
 
@@ -65,7 +71,9 @@
     <div class="analytics-card">
       <div class="analytics-label">DEADLINE</div>
       <div class="analytics-value">
-        {% if current_milestone and current_milestone.due_at %}
+        {% if deadline_ctx and deadline_ctx.active_week %}
+          {{ deadline_ctx.active_week.deadline_date_str }}
+        {% elif current_milestone and current_milestone.due_at %}
           {{ current_milestone.due_at.strftime('%d %b %Y') }}
         {% elif assignment and assignment.deadline %}
           {{ assignment.deadline }}
@@ -101,6 +109,150 @@
       </div>
     </div>
   </div>
+
+  <!-- 2B. Weekly Deadline Countdown Section -->
+  {% if deadline_ctx and deadline_ctx.active_week %}
+  {% set aw = deadline_ctx.active_week %}
+  <section id="weekly-deadline-countdown" class="card countdown-section-card countdown-state-{{ aw.countdown_state }}" aria-labelledby="weeklyDeadlineCountdownHeading">
+    <div class="countdown-section-header">
+      <div>
+        <div class="countdown-eyebrow" id="weeklyDeadlineCountdownHeading">WEEKLY DEADLINE COUNTDOWN</div>
+        <div class="countdown-internship-meta mono">
+          {{ deadline_ctx.start_date_str }} → {{ deadline_ctx.end_date_str }} • {{ deadline_ctx.duration_months }} Month{{ 's' if deadline_ctx.duration_months != 1 else '' }} ({{ deadline_ctx.total_weeks }} Weeks)
+        </div>
+      </div>
+      <div class="countdown-header-right">
+        <span class="countdown-completion-pill mono">
+          {{ deadline_ctx.completed_weeks_count }} / {{ deadline_ctx.total_weeks }} Weeks Approved
+        </span>
+      </div>
+    </div>
+
+    <!-- Active Week Prominent Countdown Card -->
+    <div class="countdown-hero-grid">
+      <div class="countdown-hero-info">
+        <div class="countdown-badges-row">
+          <span class="countdown-week-badge mono">WEEK {{ aw.week_number }} OF {{ deadline_ctx.total_weeks }}</span>
+          <span class="countdown-status-pill countdown-status-{{ aw.status_key | lower }}">
+            {{ aw.status_label }}
+          </span>
+          {% if aw.is_custom_deadline %}
+            <span class="countdown-source-pill" title="Deadline configured by Mentor/Admin">Assigned Deadline</span>
+          {% endif %}
+        </div>
+
+        <h2 class="countdown-assignment-title">{{ aw.title }}</h2>
+
+        <div class="countdown-dates-row mono">
+          <span>Period: <strong>{{ aw.start_date_str }}</strong></span>
+          <span class="countdown-dot">•</span>
+          <span>Deadline: <strong>{{ aw.deadline_date_str }}</strong></span>
+          {% if aw.total_tasks_count > 0 %}
+            <span class="countdown-dot">•</span>
+            <span>Tasks: <strong>{{ aw.completed_tasks_count }} / {{ aw.total_tasks_count }}</strong></span>
+          {% endif %}
+        </div>
+
+        <!-- Visual Progress Indicator -->
+        <div class="countdown-progress-block">
+          <div class="countdown-progress-labels">
+            <span>
+              {% if aw.is_approved %}
+                Week Approved & Completed
+              {% elif aw.is_submitted %}
+                Submitted {{ aw.submitted_at_str or '' }} — Awaiting Review
+              {% elif aw.is_upcoming %}
+                Scheduled for {{ aw.start_date_str }}
+              {% elif aw.is_overdue %}
+                Deadline Passed ({{ aw.deadline_date_str }})
+              {% else %}
+                Week Timeline Progress (Day {{ [aw.elapsed_days + 1, aw.span_days] | min }} of {{ aw.span_days }})
+              {% endif %}
+            </span>
+            <span class="mono">{{ aw.week_time_progress }}%</span>
+          </div>
+          <div class="countdown-progress-track">
+            <div class="countdown-progress-fill countdown-fill-{{ aw.countdown_state }}" style="width: {{ aw.week_time_progress }}%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Remaining Days Display Box -->
+      <div class="countdown-counter-box countdown-box-{{ aw.countdown_state }}">
+        {% if aw.is_approved %}
+          <div class="countdown-number-sm">✓ APPROVED</div>
+          <div class="countdown-sublabel">Week {{ aw.week_number }} Completed</div>
+        {% elif aw.is_submitted %}
+          <div class="countdown-number-sm">{{ aw.status_label | upper }}</div>
+          <div class="countdown-sublabel">Pending Mentor Evaluation</div>
+        {% elif aw.is_upcoming %}
+          <div class="countdown-number-sm">UPCOMING</div>
+          <div class="countdown-sublabel">{{ aw.countdown_text }}</div>
+        {% elif aw.countdown_state == 'due_today' %}
+          <div class="countdown-number-sm">DUE TODAY</div>
+          <div class="countdown-sublabel">Deadline: {{ aw.deadline_date_str }}</div>
+        {% elif aw.countdown_state == 'overdue' %}
+          <div class="countdown-number mono">{{ aw.overdue_days }}</div>
+          <div class="countdown-unit">DAY{{ 'S' if aw.overdue_days != 1 else '' }} OVERDUE</div>
+          <div class="countdown-sublabel">Action Required</div>
+        {% else %}
+          <div class="countdown-number mono">{{ aw.days_remaining }}</div>
+          <div class="countdown-unit">DAY{{ 'S' if aw.days_remaining != 1 else '' }} LEFT</div>
+          <div class="countdown-sublabel">{{ aw.badge_label }}</div>
+        {% endif %}
+
+        {% if aw.milestone_id %}
+          <a href="{{ url_for('student.week_detail', milestone_id=aw.milestone_id) }}" class="countdown-cta-link">
+            {% if aw.is_approved or aw.is_submitted %}View Submission →{% else %}Open Workspace →{% endif %}
+          </a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if aw.reminder_kind %}
+    <div class="countdown-reminder-banner countdown-reminder-{{ aw.countdown_state }}" role="status">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" y1="8" x2="12" y2="12"></line>
+        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+      </svg>
+      <span>{{ aw.reminder_message }}</span>
+    </div>
+    {% endif %}
+
+    <!-- Weekly Timeline Strip -->
+    <div class="countdown-timeline-wrapper">
+      <div class="countdown-timeline-header">
+        <span class="countdown-timeline-title">INTERNSHIP WEEKLY TIMELINE</span>
+        <span class="mono countdown-timeline-overall">{{ deadline_ctx.timeline_progress_percent }}% Timeline Elapsed</span>
+      </div>
+      <div class="countdown-timeline-grid">
+        {% for tw in deadline_ctx.timeline_weeks %}
+          {% set is_aw = (tw.week_number == aw.week_number) %}
+          <div class="timeline-week-chip timeline-chip-{{ tw.countdown_state }} {% if is_aw %}timeline-chip-active{% endif %}">
+            <div class="timeline-chip-top">
+              <span class="mono timeline-chip-num">W{{ tw.week_number }}</span>
+              <span class="timeline-chip-status">{{ tw.status_label }}</span>
+            </div>
+            <div class="timeline-chip-title" title="{{ tw.title }}">{{ tw.title }}</div>
+            <div class="timeline-chip-dates mono">{{ tw.start_date.strftime('%d %b') }} – {{ tw.deadline_date.strftime('%d %b') }}</div>
+            <div class="timeline-chip-countdown mono">
+              {% if tw.is_approved %}
+                ✓ Approved
+              {% elif tw.is_submitted %}
+                {{ tw.status_label }}
+              {% elif tw.is_upcoming %}
+                Upcoming
+              {% else %}
+                {{ tw.countdown_text }}
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  {% endif %}
 
   <!-- 3. Assigned Project Section -->
   {% if assignment and assignment.project %}
@@ -152,10 +304,11 @@
 
     <div class="roadmap-list">
       {% for m in milestones %}
+        {% set w_info = deadline_ctx.milestone_deadlines.get(m.id) if deadline_ctx and deadline_ctx.milestone_deadlines else None %}
         {% set disp_status = m.display_status %}
         {% set is_current = (current_milestone and m.id == current_milestone.id) %}
-        {% set is_completed = (disp_status == 'COMPLETED') %}
-        {% set is_locked = (disp_status == 'LOCKED' or m.status == 'LOCKED') %}
+        {% set is_completed = (w_info.is_approved if w_info else (disp_status == 'COMPLETED')) %}
+        {% set is_locked = (w_info.is_upcoming if w_info else (disp_status == 'LOCKED' or m.status == 'LOCKED')) %}
 
         {% set display_title = m.title %}
         {% set prefix_colon = 'Week ' ~ m.week_number ~ ':' %}
@@ -174,14 +327,21 @@
             </span>
           </div>
 
-          <!-- CENTER: Week Title, Tasks Count & Deadline -->
+          <!-- CENTER: Week Title, Tasks Count, Period Dates & Countdown -->
           <div class="roadmap-col-center">
             <div class="roadmap-week-title {% if is_locked %}roadmap-title-locked{% endif %}">
               {{ display_title }}
             </div>
             <div class="roadmap-week-meta">
               <span>{{ m.completed_tasks_count }} / {{ m.total_tasks_count }} tasks</span>
-              {% if is_current and m.due_at %}
+              {% if w_info %}
+                <span class="roadmap-meta-dot">•</span>
+                <span class="mono">{{ w_info.start_date_str }} → Due: {{ w_info.deadline_date_str }}</span>
+                {% if not w_info.is_upcoming and not w_info.is_approved and not w_info.is_submitted %}
+                  <span class="roadmap-meta-dot">•</span>
+                  <span class="mono roadmap-countdown-pill roadmap-pill-{{ w_info.countdown_state }}">{{ w_info.countdown_text }}</span>
+                {% endif %}
+              {% elif is_current and m.due_at %}
                 <span class="roadmap-meta-dot">•</span>
                 <span class="mono" style="color: {% if m.is_overdue %}var(--danger){% else %}var(--text-muted){% endif %}; font-weight: 600;">
                   Due: {{ m.due_at.strftime('%d %b %Y') }}
@@ -190,9 +350,9 @@
               {% if disp_status == 'REDO_REQUIRED' %}
                 <span class="roadmap-meta-dot">•</span>
                 <span style="color: var(--danger); font-weight: 600;">Revision Required</span>
-              {% elif disp_status == 'UNDER_REVIEW' %}
+              {% elif disp_status == 'UNDER_REVIEW' or (w_info and w_info.is_submitted) %}
                 <span class="roadmap-meta-dot">•</span>
-                <span style="color: var(--info); font-weight: 600;">Under Review</span>
+                <span style="color: var(--info); font-weight: 600;">{{ w_info.status_label if w_info else 'Under Review' }}</span>
               {% endif %}
             </div>
           </div>
@@ -200,22 +360,24 @@
           <!-- RIGHT: Status / Action -->
           <div class="roadmap-col-right">
             {% if is_locked %}
-              <span class="roadmap-locked-text">🔒 Locked</span>
+              <span class="roadmap-locked-text">Upcoming 🔒</span>
             {% elif is_completed %}
               <a href="{{ url_for('student.week_detail', milestone_id=m.id) }}" class="roadmap-completed-link">
-                ✓ Completed
+                ✓ Approved
               </a>
             {% elif disp_status == 'REDO_REQUIRED' %}
               <a href="{{ url_for('student.week_detail', milestone_id=m.id) }}" class="btn btn-outline-danger btn-sm" style="font-size: 0.8rem; padding: 0.35rem 0.85rem; font-weight: 600;">
                 Redo →
               </a>
-            {% elif disp_status == 'UNDER_REVIEW' %}
+            {% elif disp_status == 'UNDER_REVIEW' or (w_info and w_info.is_submitted) %}
               <a href="{{ url_for('student.week_detail', milestone_id=m.id) }}" class="btn btn-outline-info btn-sm" style="font-size: 0.8rem; padding: 0.35rem 0.85rem; font-weight: 600;">
-                Under Review →
+                {{ w_info.status_label if w_info else 'Under Review' }} →
               </a>
             {% else %}
               <div style="display: inline-flex; align-items: center; gap: 0.75rem;">
-                <span class="roadmap-available-text">AVAILABLE</span>
+                <span class="roadmap-available-text {% if w_info and w_info.is_overdue %}roadmap-overdue-text{% endif %}">
+                  {{ w_info.status_label | upper if w_info else 'IN PROGRESS' }}
+                </span>
                 <a href="{{ url_for('student.week_detail', milestone_id=m.id) }}" class="btn btn-primary btn-sm" style="font-size: 0.8rem; padding: 0.35rem 0.85rem; font-weight: 600;">
                   Open →
                 </a>
@@ -232,7 +394,9 @@
   .workspace-container {
     width: 100%;
     max-width: 1400px;
+    min-width: 0;
     margin: 0 auto;
+    overflow-x: hidden;
   }
   .analytics-grid {
     display: grid;
@@ -395,16 +559,437 @@
   .roadmap-completed-link:hover {
     text-decoration: underline;
   }
+  .roadmap-overdue-text {
+    color: var(--danger);
+  }
+  .roadmap-countdown-pill {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.12rem 0.5rem;
+    border-radius: 9999px;
+    background: rgba(16, 185, 129, 0.12);
+    color: var(--brand-primary);
+  }
+  .roadmap-pill-approaching {
+    background: rgba(245, 158, 11, 0.14);
+    color: #B45309;
+  }
+  .roadmap-pill-urgent,
+  .roadmap-pill-due_today {
+    background: rgba(249, 115, 22, 0.14);
+    color: #C2410C;
+  }
+  .roadmap-pill-overdue {
+    background: rgba(239, 68, 68, 0.14);
+    color: #DC2626;
+  }
+
+  /* ── Weekly Deadline Countdown Section ───────────────────────────── */
+  .countdown-section-card {
+    margin-bottom: 1.5rem;
+    padding: 1.35rem 1.5rem;
+    border: 1px solid var(--border-subtle);
+    border-top: 3px solid var(--brand-primary);
+    background: var(--bg-surface);
+  }
+  .countdown-state-approaching {
+    border-top-color: #F59E0B;
+  }
+  .countdown-state-urgent,
+  .countdown-state-due_today {
+    border-top-color: #EA580C;
+  }
+  .countdown-state-overdue {
+    border-top-color: #DC2626;
+  }
+  .countdown-state-submitted {
+    border-top-color: #0284C7;
+  }
+  .countdown-state-approved {
+    border-top-color: #059669;
+  }
+  .countdown-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding-bottom: 0.9rem;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .countdown-eyebrow {
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-main);
+    margin-bottom: 0.25rem;
+  }
+  .countdown-internship-meta {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+  .countdown-completion-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.28rem 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    border-radius: 9999px;
+    background: rgba(16, 185, 129, 0.1);
+    color: var(--brand-primary);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+  }
+  .countdown-hero-grid {
+    display: grid;
+    grid-template-columns: 1fr 220px;
+    gap: 1.25rem;
+    align-items: stretch;
+  }
+  .countdown-hero-info {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+  }
+  .countdown-badges-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.55rem;
+  }
+  .countdown-week-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.2rem 0.55rem;
+    border-radius: 4px;
+    background: rgba(16, 185, 129, 0.12);
+    color: var(--brand-primary);
+  }
+  .countdown-status-pill {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.2rem 0.6rem;
+    border-radius: 9999px;
+    background: var(--bg-surface-elevated);
+    color: var(--text-body);
+  }
+  .countdown-status-in_progress {
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+  }
+  .countdown-status-submitted,
+  .countdown-status-under_review {
+    background: rgba(2, 132, 199, 0.12);
+    color: #0369A1;
+  }
+  .countdown-status-approved {
+    background: rgba(5, 150, 105, 0.14);
+    color: #047857;
+  }
+  .countdown-status-overdue,
+  .countdown-status-revision_required {
+    background: rgba(220, 38, 38, 0.12);
+    color: #B91C1C;
+  }
+  .countdown-source-pill {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.18rem 0.5rem;
+    border-radius: 4px;
+    border: 1px solid var(--border-medium);
+    color: var(--text-muted);
+  }
+  .countdown-assignment-title {
+    font-size: 1.18rem;
+    font-weight: 800;
+    color: var(--text-main);
+    margin: 0 0 0.45rem;
+    line-height: 1.35;
+  }
+  .countdown-dates-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-bottom: 0.9rem;
+  }
+  .countdown-dates-row strong {
+    color: var(--text-main);
+  }
+  .countdown-dot {
+    color: var(--border-medium);
+  }
+  .countdown-progress-block {
+    margin-top: auto;
+  }
+  .countdown-progress-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 0.35rem;
+  }
+  .countdown-progress-track {
+    height: 7px;
+    background: var(--bg-surface-elevated);
+    border-radius: 9999px;
+    overflow: hidden;
+    border: 1px solid var(--border-subtle);
+  }
+  .countdown-progress-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: var(--brand-primary);
+    transition: width 0.3s ease;
+  }
+  .countdown-fill-approaching { background: #F59E0B; }
+  .countdown-fill-urgent,
+  .countdown-fill-due_today { background: #EA580C; }
+  .countdown-fill-overdue { background: #DC2626; }
+  .countdown-fill-submitted { background: #0284C7; }
+  .countdown-fill-approved { background: #059669; }
+
+  .countdown-counter-box {
+    border-radius: 10px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: rgba(16, 185, 129, 0.07);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+  }
+  .countdown-box-approaching {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: rgba(245, 158, 11, 0.35);
+  }
+  .countdown-box-urgent,
+  .countdown-box-due_today {
+    background: rgba(234, 88, 12, 0.1);
+    border-color: rgba(234, 88, 12, 0.4);
+  }
+  .countdown-box-overdue {
+    background: rgba(220, 38, 38, 0.1);
+    border-color: rgba(220, 38, 38, 0.38);
+  }
+  .countdown-box-submitted {
+    background: rgba(2, 132, 199, 0.09);
+    border-color: rgba(2, 132, 199, 0.3);
+  }
+  .countdown-box-approved {
+    background: rgba(5, 150, 105, 0.1);
+    border-color: rgba(5, 150, 105, 0.35);
+  }
+  .countdown-number {
+    font-size: 2.15rem;
+    font-weight: 800;
+    line-height: 1;
+    color: var(--brand-primary);
+  }
+  .countdown-box-approaching .countdown-number { color: #B45309; }
+  .countdown-box-urgent .countdown-number,
+  .countdown-box-due_today .countdown-number { color: #C2410C; }
+  .countdown-box-overdue .countdown-number { color: #DC2626; }
+  .countdown-number-sm {
+    font-size: 1.05rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--text-main);
+  }
+  .countdown-box-due_today .countdown-number-sm { color: #C2410C; }
+  .countdown-box-submitted .countdown-number-sm { color: #0369A1; }
+  .countdown-box-approved .countdown-number-sm { color: #047857; }
+  .countdown-unit {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: var(--text-main);
+    margin-top: 0.25rem;
+  }
+  .countdown-sublabel {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-top: 0.25rem;
+    font-weight: 600;
+  }
+  .countdown-cta-link {
+    margin-top: 0.65rem;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--brand-primary);
+    text-decoration: none;
+  }
+  .countdown-cta-link:hover {
+    text-decoration: underline;
+  }
+
+  .countdown-reminder-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 1rem;
+    padding: 0.65rem 0.9rem;
+    border-radius: 6px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    background: rgba(16, 185, 129, 0.08);
+    color: var(--text-main);
+    border: 1px solid rgba(16, 185, 129, 0.22);
+  }
+  .countdown-reminder-approaching {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: rgba(245, 158, 11, 0.3);
+    color: #92400E;
+  }
+  .countdown-reminder-urgent,
+  .countdown-reminder-due_today {
+    background: rgba(234, 88, 12, 0.1);
+    border-color: rgba(234, 88, 12, 0.32);
+    color: #9A3412;
+  }
+  .countdown-reminder-overdue {
+    background: rgba(220, 38, 38, 0.1);
+    border-color: rgba(220, 38, 38, 0.32);
+    color: #991B1B;
+  }
+  .countdown-reminder-submitted {
+    background: rgba(2, 132, 199, 0.09);
+    border-color: rgba(2, 132, 199, 0.28);
+    color: #075985;
+  }
+
+  .countdown-timeline-wrapper {
+    margin-top: 1.15rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .countdown-timeline-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.65rem;
+  }
+  .countdown-timeline-title {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+  .countdown-timeline-overall {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--brand-primary);
+  }
+  .countdown-timeline-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 0.65rem;
+    min-width: 0;
+  }
+  .timeline-week-chip {
+    padding: 0.65rem 0.75rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-main);
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    min-width: 0;
+  }
+  .timeline-chip-active {
+    border-color: var(--brand-primary);
+    background: var(--bg-surface);
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.12);
+  }
+  .timeline-chip-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .timeline-chip-num {
+    font-size: 0.74rem;
+    font-weight: 800;
+    color: var(--text-main);
+  }
+  .timeline-chip-active .timeline-chip-num {
+    color: var(--brand-primary);
+  }
+  .timeline-chip-status {
+    font-size: 0.66rem;
+    font-weight: 700;
+    color: var(--text-muted);
+  }
+  .timeline-chip-title {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-main);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .timeline-chip-dates {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+  }
+  .timeline-chip-countdown {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--brand-primary);
+  }
+  .timeline-chip-upcoming .timeline-chip-countdown { color: var(--text-subtle); }
+  .timeline-chip-approaching .timeline-chip-countdown { color: #B45309; }
+  .timeline-chip-urgent .timeline-chip-countdown,
+  .timeline-chip-due_today .timeline-chip-countdown { color: #C2410C; }
+  .timeline-chip-overdue .timeline-chip-countdown { color: #DC2626; }
+  .timeline-chip-submitted .timeline-chip-countdown { color: #0369A1; }
+
+  /* Dark mode support for countdown */
+  [data-theme="dark"] .countdown-section-card {
+    background: var(--bg-surface);
+    border-color: rgba(16, 185, 129, 0.22);
+  }
+  [data-theme="dark"] .countdown-reminder-approaching { color: #FCD34D; }
+  [data-theme="dark"] .countdown-reminder-urgent,
+  [data-theme="dark"] .countdown-reminder-due_today { color: #FDBA74; }
+  [data-theme="dark"] .countdown-reminder-overdue { color: #FCA5A5; }
+  [data-theme="dark"] .countdown-reminder-submitted { color: #7DD3FC; }
+  [data-theme="dark"] .countdown-box-approaching .countdown-number { color: #FBBF24; }
+  [data-theme="dark"] .countdown-box-urgent .countdown-number,
+  [data-theme="dark"] .countdown-box-due_today .countdown-number,
+  [data-theme="dark"] .countdown-box-due_today .countdown-number-sm { color: #FB923C; }
+  [data-theme="dark"] .countdown-box-overdue .countdown-number { color: #F87171; }
+  [data-theme="dark"] .countdown-box-submitted .countdown-number-sm { color: #38BDF8; }
+  [data-theme="dark"] .countdown-box-approved .countdown-number-sm { color: #34D399; }
+  [data-theme="dark"] .timeline-week-chip {
+    background: rgba(255, 255, 255, 0.02);
+    border-color: rgba(16, 185, 129, 0.16);
+  }
+  [data-theme="dark"] .timeline-chip-active {
+    background: rgba(16, 185, 129, 0.08);
+    border-color: var(--brand-lime);
+  }
 
   @media (max-width: 1024px) {
     .analytics-grid {
       grid-template-columns: repeat(2, 1fr);
     }
+    .countdown-hero-grid {
+      grid-template-columns: 1fr 190px;
+    }
   }
 
   @media (max-width: 640px) {
     .analytics-grid {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0.75rem;
     }
     .analytics-card {
@@ -412,6 +997,20 @@
     }
     .analytics-value {
       font-size: 1.1rem;
+    }
+    .countdown-section-card {
+      padding: 1rem;
+      min-width: 0;
+    }
+    .countdown-hero-grid {
+      grid-template-columns: 1fr;
+    }
+    .countdown-assignment-title {
+      font-size: 1.05rem;
+      overflow-wrap: break-word;
+    }
+    .countdown-timeline-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .roadmap-row {
       flex-direction: column;
@@ -431,6 +1030,9 @@
 
   @media (max-width: 420px) {
     .analytics-grid {
+      grid-template-columns: 1fr;
+    }
+    .countdown-timeline-grid {
       grid-template-columns: 1fr;
     }
   }
