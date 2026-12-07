@@ -69,6 +69,17 @@ class ProfileDropdownNavigationTestCase(unittest.TestCase):
         # Only one theme-toggle-btn (the one inside the dropdown menu)
         self.assertEqual(topbar_section.count('theme-toggle-btn'), 1)
 
+        # 7. Left sidebar keeps only Dashboard, Weekly Progress, and Submissions
+        sidebar_nav = html.split('<ul class="sidebar-nav">')[1].split('</ul>')[0]
+        self.assertIn('Dashboard', sidebar_nav)
+        self.assertIn('Weekly Progress', sidebar_nav)
+        self.assertIn('Submissions', sidebar_nav)
+        self.assertEqual(sidebar_nav.count('class="nav-item-link'), 3)
+        self.assertNotIn('My Profile', sidebar_nav)
+        self.assertNotIn('Logout', sidebar_nav)
+        self.assertNotIn('href="/profile"', sidebar_nav)
+        self.assertNotIn('href="/logout"', sidebar_nav)
+
     def test_logout_from_dropdown_clears_session(self):
         self.login_student()
         # Verify dashboard is accessible before logout
@@ -127,6 +138,10 @@ class ProfileDropdownNavigationTestCase(unittest.TestCase):
             self.assertIn('id="dropdownProfileLink"', html, f'Route {route} missing profile link in dropdown')
             self.assertIn('id="dropdownThemeToggle"', html, f'Route {route} missing theme toggle in dropdown')
             self.assertIn('id="dropdownLogoutLink"', html, f'Route {route} missing logout link in dropdown')
+            sidebar_nav = html.split('<ul class="sidebar-nav">')[1].split('</ul>')[0]
+            self.assertEqual(sidebar_nav.count('class="nav-item-link'), 3, f'Route {route} expected 3 sidebar links')
+            self.assertNotIn('My Profile', sidebar_nav, f'Route {route} still has My Profile in sidebar')
+            self.assertNotIn('Logout', sidebar_nav, f'Route {route} still has Logout in sidebar')
 
 
 if __name__ == '__main__':
