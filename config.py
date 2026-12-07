@@ -164,8 +164,9 @@ class Config:
     ALLOWED_VIDEO_EXTENSIONS = {'mp4', 'mov', 'webm'}
     MAX_CONTENT_LENGTH = int(os.environ.get('MAX_CONTENT_LENGTH', 120 * 1024 * 1024)) # 120 MB
     
-    # Base URL
+    # Base URL & Timezone
     BASE_URL = os.environ.get('BASE_URL', 'http://localhost:5050')
+    APP_TIMEZONE = os.environ.get('APP_TIMEZONE', 'UTC')
 
     # Security & Session Management
     SESSION_COOKIE_NAME = os.environ.get('SESSION_COOKIE_NAME', 'anti_matrix_session')
