@@ -476,6 +476,60 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
                 m.status, m.due_at, m.started_at, m.approved_at = st, due, st_at, app_at
             db.session.commit()
 
+    def test_13_welcome_header_and_four_kpi_overview_cards(self):
+        """Welcome header and four KPI cards display dynamic student data, durations, percentages, and statuses."""
+        from app.models import WeeklyTask
+
+        student = Student.query.filter_by(student_uid='AM-INT-2026-001').first()
+        internship = student.active_internship
+        assignment = internship.active_assignment
+        milestones = assignment.weekly_milestones.order_by(WeeklyMilestone.week_number.asc()).all()
+        w1_tasks = WeeklyTask.query.filter_by(milestone_id=milestones[0].id).order_by(WeeklyTask.id.asc()).all()
+
+        orig_start, orig_end, orig_plan_id = internship.start_date, internship.end_date, internship.plan_id
+        orig_w1 = (milestones[0].status, milestones[0].due_at, milestones[0].started_at)
+        orig_task_states = [t.is_completed for t in w1_tasks]
+        plan_3m = InternshipPlan.query.filter_by(duration_months=3).first()
+        try:
+            self._login_student(student.user_id)
+
+            # Complete 2 of 5 tasks in Week 1 -> 40%, and set overdue date
+            if len(w1_tasks) >= 5:
+                for idx, t in enumerate(w1_tasks):
+                    t.is_completed = idx < 2
+            today_d = get_portal_today()
+            internship.start_date = (today_d - timedelta(days=12)).strftime('%d %b %Y')
+            internship.end_date = (today_d + timedelta(days=78)).strftime('%d %b %Y')
+            if plan_3m:
+                internship.plan_id = plan_3m.id
+            milestones[0].status = 'AVAILABLE'
+            milestones[0].started_at = datetime.combine(today_d - timedelta(days=12), datetime.min.time())
+            milestones[0].due_at = datetime.combine(today_d - timedelta(days=5), datetime.min.time())
+            db.session.commit()
+
+            html = self.client.get('/dashboard').get_data(as_text=True)
+            self.assertIn('welcome-overview-card', html)
+            self.assertNotIn('facet-welcome-card', html)
+            self.assertIn(f'Welcome, {student.user.full_name}', html)
+            self.assertIn(student.student_uid, html)
+            self.assertIn('CURRENT WEEK', html)
+            self.assertIn('WEEKLY DEADLINE', html)
+            self.assertIn('INTERNSHIP STARTED', html)
+            self.assertIn('TASKS COMPLETED', html)
+            if len(w1_tasks) >= 5:
+                self.assertIn(f'2 / {len(w1_tasks)}', html)
+                exp_pct = int(round((2 / len(w1_tasks)) * 100))
+                self.assertIn(f'aria-valuenow="{exp_pct}"', html)
+            if plan_3m:
+                self.assertIn('3 Months Internship', html)
+                self.assertIn('3M Track', html)
+            self.assertIn('kpi-pill-overdue', html)
+        finally:
+            internship.start_date, internship.end_date, internship.plan_id = orig_start, orig_end, orig_plan_id
+            milestones[0].status, milestones[0].due_at, milestones[0].started_at = orig_w1
+            for t, prev in zip(w1_tasks, orig_task_states):
+                t.is_completed = prev
+            db.session.commit()
 
 
 if __name__ == '__main__':
