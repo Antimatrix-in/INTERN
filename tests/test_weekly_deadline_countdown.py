@@ -403,7 +403,7 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             wp_html = self.client.get('/weekly-progress').get_data(as_text=True)
 
             # Neither dashboard timeline/roadmap nor weekly-progress should label past Sep 2026 weeks as Upcoming
-            timeline_block = dash_html.split('INTERNSHIP WEEKLY TIMELINE')[1].split('<!-- 3. Assigned Project Section -->')[0]
+            timeline_block = dash_html.split('INTERNSHIP WEEKLY TIMELINE')[1].split('<!-- 4. Overall Internship Progress -->')[0]
             self.assertNotIn('Upcoming', timeline_block)
             self.assertIn('Overdue', timeline_block)
 
@@ -417,6 +417,65 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             internship.start_date, internship.end_date = orig_start, orig_end
             milestones[0].due_at, milestones[0].status = orig_w1_due, orig_w1_status
             db.session.commit()
+
+    def test_12_right_side_countdown_two_column_layout_and_states(self):
+        """Two-column layout places project/roadmap in left col and compact countdown panel in right col across states."""
+        student = Student.query.filter_by(student_uid='AM-INT-2026-001').first()
+        internship = student.active_internship
+        assignment = internship.active_assignment
+        milestones = assignment.weekly_milestones.order_by(WeeklyMilestone.week_number.asc()).all()
+
+        orig_start, orig_end = internship.start_date, internship.end_date
+        orig_states = [(m.status, m.due_at, m.started_at, m.approved_at) for m in milestones]
+        try:
+            self._login_student(student.user_id)
+
+            # 1) Approaching state (3 days remaining)
+            today_d = get_portal_today()
+            internship.start_date = (today_d - timedelta(days=4)).strftime('%d %b %Y')
+            internship.end_date = (today_d + timedelta(days=26)).strftime('%d %b %Y')
+            milestones[0].status = 'AVAILABLE'
+            milestones[0].due_at = datetime.combine(today_d + timedelta(days=3), datetime.min.time())
+            db.session.commit()
+
+            html_app = self.client.get('/dashboard').get_data(as_text=True)
+            self.assertIn('class="dashboard-main-grid', html_app)
+            self.assertIn('class="dashboard-right-col"', html_app)
+            self.assertIn('class="dashboard-left-col"', html_app)
+            self.assertIn('countdown-state-approaching', html_app)
+            self.assertIn('Deadline Date', html_app)
+            self.assertIn('Current Status', html_app)
+            self.assertIn('Task Completion', html_app)
+            self.assertIn('Open Workspace', html_app)
+
+            # 2) Upcoming state (future start date)
+            internship.start_date = (today_d + timedelta(days=5)).strftime('%d %b %Y')
+            internship.end_date = (today_d + timedelta(days=35)).strftime('%d %b %Y')
+            milestones[0].status = 'LOCKED'
+            milestones[0].due_at = None
+            milestones[0].started_at = None
+            db.session.commit()
+
+            html_up = self.client.get('/dashboard').get_data(as_text=True)
+            self.assertIn('countdown-state-upcoming', html_up)
+            self.assertIn('UPCOMING', html_up)
+
+            # 3) All Approved state
+            for m in milestones:
+                m.status = 'COMPLETED'
+                m.approved_at = datetime.utcnow()
+            db.session.commit()
+
+            html_ok = self.client.get('/dashboard').get_data(as_text=True)
+            self.assertIn('countdown-state-approved', html_ok)
+            self.assertIn('✓ APPROVED', html_ok)
+            self.assertIn('View Submission', html_ok)
+        finally:
+            internship.start_date, internship.end_date = orig_start, orig_end
+            for m, (st, due, st_at, app_at) in zip(milestones, orig_states):
+                m.status, m.due_at, m.started_at, m.approved_at = st, due, st_at, app_at
+            db.session.commit()
+
 
 
 if __name__ == '__main__':
