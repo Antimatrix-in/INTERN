@@ -39,7 +39,7 @@ class Phase1PortalTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'Aarav Kumar', response.data)
         self.assertIn(b'AI-Based Student Performance Analysis System', response.data)
-        self.assertIn(b'WEEK 1', response.data)
+        self.assertIn(b'Week 1', response.data)
 
     def test_invalid_login_credentials(self):
         """Invalid employee ID or password should return clean error message."""

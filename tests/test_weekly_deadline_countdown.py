@@ -297,12 +297,12 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             self.assertGreater(idx_analytics, -1)
             self.assertGreater(idx_countdown, idx_analytics)
             self.assertGreater(idx_project, idx_countdown)
-            self.assertIn('WEEKLY DEADLINE', html_1)
+            self.assertIn('Weekly Deadline', html_1)
 
             # Content & countdown stability across refreshes
             self.assertIn('1', html_1)
             self.assertIn('Due Tomorrow', html_1)
-            self.assertIn('INTERNSHIP WEEKLY TIMELINE', html_1)
+            self.assertIn('Weekly Timeline', html_1)
             self.assertEqual(html_1.find('Due Tomorrow') > 0, html_3.find('Due Tomorrow') > 0)
 
             # Exactly 1 notification created across 3 refreshes
@@ -404,13 +404,13 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             wp_html = self.client.get('/weekly-progress').get_data(as_text=True)
 
             # Neither dashboard timeline/roadmap nor weekly-progress should label past Sep 2026 weeks as Upcoming
-            timeline_block = dash_html.split('INTERNSHIP WEEKLY TIMELINE')[1].split('<!-- 4. Overall Internship Progress -->')[0]
+            timeline_block = dash_html.split('>Weekly Timeline</h2>')[1].split('<!-- 4. Overall Internship Progress -->')[0]
             self.assertNotIn('Upcoming', timeline_block)
             self.assertIn('Overdue', timeline_block)
 
-            roadmap_block = dash_html.split('WEEKLY ROADMAP')[1].split('<style>')[0]
+            roadmap_block = dash_html.split('>Weekly Roadmap</h2>')[1].split('<style>')[0]
             self.assertNotIn('Upcoming', roadmap_block)
-            self.assertIn('OVERDUE', roadmap_block)
+            self.assertIn('Overdue', roadmap_block)
 
             self.assertNotIn('Upcoming 🔒', wp_html)
             self.assertIn('Overdue •', wp_html)
@@ -443,9 +443,9 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             self.assertIn('class="dashboard-main-grid', html_app)
             self.assertIn('class="dashboard-right-col"', html_app)
             self.assertIn('class="dashboard-left-col"', html_app)
-            self.assertIn('WEEKLY DEADLINE', html_app)
-            self.assertIn('countdown-state-approaching', html_app)
-            self.assertIn('Deadline Date', html_app)
+            self.assertIn('Weekly Deadline', html_app)
+            self.assertIn('status-tag-approaching', html_app)
+            self.assertIn('Deadline date', html_app)
             self.assertIn('Submission Status', html_app)
             self.assertIn('Task Progress', html_app)
             self.assertIn('Open Workspace', html_app)
@@ -459,7 +459,7 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             db.session.commit()
 
             html_up = self.client.get('/dashboard').get_data(as_text=True)
-            self.assertIn('countdown-state-upcoming', html_up)
+            self.assertIn('status-tag-upcoming', html_up)
             self.assertIn('Not Submitted', html_up)
             self.assertIn('Starts in 5 days', html_up)
 
@@ -470,7 +470,7 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             db.session.commit()
 
             html_ok = self.client.get('/dashboard').get_data(as_text=True)
-            self.assertIn('countdown-state-approved', html_ok)
+            self.assertIn('status-tag-approved', html_ok)
             self.assertIn('Completed', html_ok)
             self.assertIn('Approved', html_ok)
             self.assertIn('View Completed Work', html_ok)
@@ -516,10 +516,10 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             self.assertNotIn('facet-welcome-card', html)
             self.assertIn(f'Welcome, {student.user.full_name}', html)
             self.assertIn(student.student_uid, html)
-            self.assertIn('CURRENT WEEK', html)
-            self.assertIn('WEEKLY DEADLINE', html)
-            self.assertIn('INTERNSHIP STARTED', html)
-            self.assertIn('TASKS COMPLETED', html)
+            self.assertIn('Current Week', html)
+            self.assertIn('Weekly Deadline', html)
+            self.assertIn('Internship Started', html)
+            self.assertIn('Tasks Completed', html)
             if len(w1_tasks) >= 5:
                 self.assertIn(f'2 / {len(w1_tasks)}', html)
                 exp_pct = int(round((2 / len(w1_tasks)) * 100))
@@ -527,7 +527,7 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             if plan_3m:
                 self.assertIn('3 Months Internship', html)
                 self.assertIn('3M Track', html)
-            self.assertIn('kpi-pill-overdue', html)
+            self.assertIn('status-tag-overdue', html)
         finally:
             internship.start_date, internship.end_date, internship.plan_id = orig_start, orig_end, orig_plan_id
             milestones[0].status, milestones[0].due_at, milestones[0].started_at = orig_w1
