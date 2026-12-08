@@ -292,11 +292,12 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
 
             # Placement check: below analytics-grid, above Project section
             idx_analytics = html_1.find('class="analytics-grid"')
-            idx_countdown = html_1.find('WEEKLY DEADLINE COUNTDOWN')
+            idx_countdown = html_1.find('id="weekly-deadline-countdown"')
             idx_project = html_1.find('View Project')
             self.assertGreater(idx_analytics, -1)
             self.assertGreater(idx_countdown, idx_analytics)
             self.assertGreater(idx_project, idx_countdown)
+            self.assertIn('WEEKLY DEADLINE', html_1)
 
             # Content & countdown stability across refreshes
             self.assertIn('1', html_1)
@@ -442,10 +443,11 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
             self.assertIn('class="dashboard-main-grid', html_app)
             self.assertIn('class="dashboard-right-col"', html_app)
             self.assertIn('class="dashboard-left-col"', html_app)
+            self.assertIn('WEEKLY DEADLINE', html_app)
             self.assertIn('countdown-state-approaching', html_app)
             self.assertIn('Deadline Date', html_app)
-            self.assertIn('Current Status', html_app)
-            self.assertIn('Task Completion', html_app)
+            self.assertIn('Submission Status', html_app)
+            self.assertIn('Task Progress', html_app)
             self.assertIn('Open Workspace', html_app)
 
             # 2) Upcoming state (future start date)
@@ -458,7 +460,8 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
 
             html_up = self.client.get('/dashboard').get_data(as_text=True)
             self.assertIn('countdown-state-upcoming', html_up)
-            self.assertIn('UPCOMING', html_up)
+            self.assertIn('Not Submitted', html_up)
+            self.assertIn('Starts in 5 days', html_up)
 
             # 3) All Approved state
             for m in milestones:
@@ -468,8 +471,9 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
 
             html_ok = self.client.get('/dashboard').get_data(as_text=True)
             self.assertIn('countdown-state-approved', html_ok)
-            self.assertIn('✓ APPROVED', html_ok)
-            self.assertIn('View Submission', html_ok)
+            self.assertIn('Completed', html_ok)
+            self.assertIn('Approved', html_ok)
+            self.assertIn('View Completed Work', html_ok)
         finally:
             internship.start_date, internship.end_date = orig_start, orig_end
             for m, (st, due, st_at, app_at) in zip(milestones, orig_states):
@@ -527,6 +531,132 @@ class WeeklyDeadlineCountdownTestCase(unittest.TestCase):
         finally:
             internship.start_date, internship.end_date, internship.plan_id = orig_start, orig_end, orig_plan_id
             milestones[0].status, milestones[0].due_at, milestones[0].started_at = orig_w1
+            for t, prev in zip(w1_tasks, orig_task_states):
+                t.is_completed = prev
+            db.session.commit()
+
+    def test_14_all_countdown_submission_task_and_cta_states(self):
+        """Verify all submission, evaluation, task completion, and contextual CTA states in right countdown panel."""
+        from app.models import WeeklyTask, Evaluation
+
+        student = Student.query.filter_by(student_uid='AM-INT-2026-001').first()
+        internship = student.active_internship
+        assignment = internship.active_assignment
+        milestones = assignment.weekly_milestones.order_by(WeeklyMilestone.week_number.asc()).all()
+        w1 = milestones[0]
+        w1_tasks = WeeklyTask.query.filter_by(milestone_id=w1.id).order_by(WeeklyTask.id.asc()).all()
+
+        orig_start, orig_end = internship.start_date, internship.end_date
+        orig_w1 = (w1.status, w1.due_at, w1.started_at, w1.approved_at)
+        orig_task_states = [t.is_completed for t in w1_tasks]
+        created_subs = []
+        created_evals = []
+        try:
+            self._login_student(student.user_id)
+            today_d = get_portal_today()
+            internship.start_date = (today_d - timedelta(days=3)).strftime('%d %b %Y')
+            internship.end_date = (today_d + timedelta(days=27)).strftime('%d %b %Y')
+
+            # A) Zero task completion + Due Today -> Open Workspace
+            for t in w1_tasks:
+                t.is_completed = False
+            w1.status = 'AVAILABLE'
+            w1.started_at = datetime.combine(today_d - timedelta(days=3), datetime.min.time())
+            w1.due_at = datetime.combine(today_d, datetime.min.time())
+            db.session.commit()
+
+            html_zero = self.client.get('/dashboard').get_data(as_text=True)
+            self.assertIn('Due Today', html_zero)
+            self.assertIn(f'0 / {len(w1_tasks)} tasks completed — 0%', html_zero)
+            self.assertIn('Not Submitted', html_zero)
+            self.assertIn('Open Workspace', html_zero)
+            # Only ONE progress bar inside #weekly-deadline-countdown
+            panel_zero = html_zero.split('id="weekly-deadline-countdown"')[1].split('</section>')[0]
+            self.assertEqual(panel_zero.count('countdown-progress-track'), 1)
+
+            # B) Full task completion + Not Submitted -> Submit Work
+            for t in w1_tasks:
+                t.is_completed = True
+            w1.due_at = datetime.combine(today_d + timedelta(days=4), datetime.min.time())
+            db.session.commit()
+
+            html_full = self.client.get('/dashboard').get_data(as_text=True)
+            self.assertIn(f'{len(w1_tasks)} / {len(w1_tasks)} tasks completed — 100%', html_full)
+            self.assertIn('Submit Work', html_full)
+
+            # C) Submitted -> View Submission + actual submission date
+            sub = WeeklySubmission(
+                milestone_id=w1.id,
+                student_id=student.id,
+                github_url='https://github.com/example/repo',
+                status='SUBMITTED',
+                submitted_at=datetime(2026, 12, 8, 9, 0),
+            )
+            db.session.add(sub)
+            db.session.flush()
+            created_subs.append(sub)
+            w1.status = 'SUBMITTED'
+            db.session.commit()
+
+            html_sub = self.client.get('/dashboard').get_data(as_text=True)
+            panel_sub = html_sub.split('id="weekly-deadline-countdown"')[1].split('</section>')[0]
+            self.assertIn('In Review', panel_sub)
+            self.assertIn('Submitted', panel_sub)
+            self.assertIn('08 Dec 2026', panel_sub)
+            self.assertIn('Pending Review', panel_sub)
+            self.assertIn('View Submission', panel_sub)
+
+            # D) Under Review -> View Submission
+            sub.status = 'UNDER_REVIEW'
+            w1.status = 'UNDER_REVIEW'
+            db.session.commit()
+            html_rev = self.client.get('/dashboard').get_data(as_text=True)
+            panel_rev = html_rev.split('id="weekly-deadline-countdown"')[1].split('</section>')[0]
+            self.assertIn('Evaluating', panel_rev)
+            self.assertIn('Under Review', panel_rev)
+            self.assertIn('In Mentor Review', panel_rev)
+            self.assertIn('View Submission', panel_rev)
+
+            # E) Revision Required -> Update Submission
+            sub.status = 'REDO_REQUIRED'
+            w1.status = 'REDO_REQUIRED'
+            db.session.commit()
+            html_redo = self.client.get('/dashboard').get_data(as_text=True)
+            panel_redo = html_redo.split('id="weekly-deadline-countdown"')[1].split('</section>')[0]
+            self.assertIn('Revision Required', panel_redo)
+            self.assertIn('Changes Requested', panel_redo)
+            self.assertIn('Update Submission', panel_redo)
+
+            # F) Approved with Mentor Evaluation -> View Completed Work
+            ev = Evaluation(
+                assignment_id=assignment.id,
+                submission_id=sub.id,
+                milestone_id=w1.id,
+                employee_id=student.id,
+                action='VERIFY',
+                total_score=92,
+                result='PASSED',
+            )
+            db.session.add(ev)
+            db.session.flush()
+            created_evals.append(ev)
+            sub.status = 'APPROVED'
+            w1.status = 'APPROVED'
+            w1.approved_at = datetime(2026, 12, 8, 10, 0)
+            # Mark remaining weeks completed so active_week stays inspectable or verify W1 entry directly
+            db.session.commit()
+            ctx_app = build_student_deadline_context(student, internship, assignment=assignment, milestones=milestones)
+            w1_entry = ctx_app['timeline_weeks'][0]
+            self.assertEqual(w1_entry['header_badge_label'], 'Completed')
+            self.assertEqual(w1_entry['submission_status_label'], 'Approved')
+            self.assertEqual(w1_entry['mentor_eval_label'], 'Passed (92/100)')
+        finally:
+            for ev in created_evals:
+                db.session.delete(ev)
+            for s in created_subs:
+                db.session.delete(s)
+            internship.start_date, internship.end_date = orig_start, orig_end
+            w1.status, w1.due_at, w1.started_at, w1.approved_at = orig_w1
             for t, prev in zip(w1_tasks, orig_task_states):
                 t.is_completed = prev
             db.session.commit()

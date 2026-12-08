@@ -375,6 +375,64 @@ def _format_week_entry(
     else:
         task_progress_percent = 100 if is_approved else 0
 
+    # Submission, Review & Mentor Evaluation status (strictly distinct from task completion)
+    if is_approved:
+        submission_state = 'APPROVED'
+        submission_status_label = 'Approved'
+        review_status_label = 'Approved'
+    elif is_revision:
+        submission_state = 'REVISION_REQUIRED'
+        submission_status_label = 'Revision Required'
+        review_status_label = 'Changes Requested'
+    elif is_submitted:
+        submission_state = 'UNDER_REVIEW' if (raw_status == 'UNDER_REVIEW' or sub_status == 'UNDER_REVIEW') else 'SUBMITTED'
+        submission_status_label = 'Under Review' if submission_state == 'UNDER_REVIEW' else 'Submitted'
+        review_status_label = 'In Mentor Review' if submission_state == 'UNDER_REVIEW' else 'Pending Review'
+    else:
+        submission_state = 'NOT_SUBMITTED'
+        submission_status_label = 'Not Submitted'
+        review_status_label = 'Awaiting Submission'
+
+    mentor_eval_label = None
+    if latest_submission is not None:
+        evals_rel = getattr(latest_submission, 'evaluations', None)
+        latest_eval = None
+        if evals_rel is not None and callable(getattr(evals_rel, 'first', None)):
+            try:
+                latest_eval = evals_rel.first()
+            except Exception:
+                latest_eval = None
+        if latest_eval is not None:
+            raw_res = getattr(latest_eval, 'result', None) or getattr(latest_eval, 'action', None) or 'Evaluated'
+            res_text = str(raw_res).replace('_', ' ').title()
+            score_val = getattr(latest_eval, 'total_score', None)
+            mentor_eval_label = f"{res_text} ({score_val}/100)" if score_val else res_text
+        elif getattr(latest_submission, 'reviewed_at', None):
+            rev_dt = to_portal_date(latest_submission.reviewed_at)
+            mentor_eval_label = f"Reviewed {rev_dt.strftime('%d %b %Y')}" if rev_dt else 'Reviewed'
+        elif getattr(latest_submission, 'review_feedback', None):
+            mentor_eval_label = 'Feedback Available'
+    elif is_approved and approved_at_date is not None:
+        mentor_eval_label = f"Approved {approved_at_date.strftime('%d %b %Y')}"
+
+    # Single non-duplicating header schedule badge
+    if is_approved:
+        header_badge_label = 'Completed'
+    elif is_submitted:
+        header_badge_label = 'Evaluating' if submission_state == 'UNDER_REVIEW' else 'In Review'
+    elif is_upcoming:
+        header_badge_label = 'Upcoming'
+    elif countdown_state == 'due_today':
+        header_badge_label = 'Due Today'
+    elif countdown_state in ('approaching', 'urgent'):
+        header_badge_label = 'Approaching'
+    elif status_key == 'OVERDUE':
+        header_badge_label = 'Overdue'
+    elif is_revision:
+        header_badge_label = 'Action Needed'
+    else:
+        header_badge_label = 'In Progress'
+
     return {
         'week_number': week_number,
         'milestone_id': milestone.id if milestone else None,
@@ -395,6 +453,11 @@ def _format_week_entry(
         'task_progress_percent': task_progress_percent,
         'status_key': status_key,
         'status_label': status_label,
+        'header_badge_label': header_badge_label,
+        'submission_state': submission_state,
+        'submission_status_label': submission_status_label,
+        'review_status_label': review_status_label,
+        'mentor_eval_label': mentor_eval_label,
         'countdown_state': countdown_state,
         'countdown_text': countdown_text,
         'badge_label': badge_label,

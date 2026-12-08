@@ -92,6 +92,7 @@
         {% set student_display_name = (student.user.full_name if (student and student.user and student.user.full_name) else (current_user.full_name or 'Intern')) %}
         {% set student_display_id = (student.student_uid if (student and student.student_uid) else ((student.user.employee_id if (student and student.user) else None) or (current_user.student_profile.student_uid if current_user.student_profile else current_user.employee_id) or 'STUDENT')) %}
         {% set student_display_initial = (student_display_name[:1] | upper) if student_display_name else 'A' %}
+        {% set student_avatar_url = (student.user.avatar_url if (student and student.user and student.user.avatar_url) else (current_user.avatar_url if current_user.is_authenticated else None)) %}
 
         <div class="topbar-right">
           <!-- Profile Dropdown Component -->
@@ -104,13 +105,17 @@
                     aria-label="Student Profile Menu"
                     title="Account & Settings">
               <div class="profile-avatar-pill">
-                {{ student_display_initial }}
+                {% if student_avatar_url %}
+                  <img src="{{ student_avatar_url }}" alt="{{ student_display_name }}" class="profile-avatar-img">
+                {% else %}
+                  {{ student_display_initial }}
+                {% endif %}
               </div>
               <div class="profile-meta-text">
                 <span class="profile-user-name">{{ student_display_name }}</span>
                 <span class="profile-user-id mono">{{ student_display_id }}</span>
               </div>
-              <svg class="profile-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg class="profile-dropdown-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="6 9 12 15 18 9"></polyline>
               </svg>
             </button>
@@ -120,7 +125,11 @@
               <!-- A. Student Identity Card Header -->
               <div class="dropdown-header-card">
                 <div class="dropdown-avatar-circle">
-                  {{ student_display_initial }}
+                  {% if student_avatar_url %}
+                    <img src="{{ student_avatar_url }}" alt="{{ student_display_name }}" class="profile-avatar-img">
+                  {% else %}
+                    {{ student_display_initial }}
+                  {% endif %}
                 </div>
                 <div class="dropdown-identity-info">
                   <div class="dropdown-full-name" title="{{ student_display_name }}">{{ student_display_name }}</div>
