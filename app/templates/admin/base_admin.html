@@ -63,6 +63,12 @@
         <!-- Employees -->
         <li class="sidebar-section-label">Employees</li>
         <li>
+          <a href="{{ url_for('admin.employees_list') }}" class="nav-item-link {% if request.endpoint == 'admin.employees_list' and not request.args.get('duration') %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            Employees
+          </a>
+        </li>
+        <li>
           <a href="{{ url_for('admin.employees_list', duration=1) }}" class="nav-item-link {% if request.endpoint == 'admin.employees_list' and request.args.get('duration') == '1' %}active{% endif %}" style="padding-left: 1.5rem;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
             1 Month Employees
@@ -78,9 +84,9 @@
         <!-- Project Management -->
         <li class="sidebar-section-label">Projects</li>
         <li>
-          <a href="{{ url_for('admin.projects_list') }}" class="nav-item-link {% if request.endpoint == 'admin.projects_list' and not request.args.get('duration') %}active{% endif %}">
+          <a href="{{ url_for('admin.projects_list') }}" class="nav-item-link {% if request.endpoint in ['admin.projects_list', 'admin.project_detail'] and not request.args.get('duration') %}active{% endif %}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
-            Project Database
+            Projects (Project Database)
           </a>
         </li>
         <li>
@@ -116,6 +122,14 @@
             Evaluations
           </a>
         </li>
+        {% if current_user.role in ['super_admin', 'admin', 'hr'] %}
+        <li>
+          <a href="{{ url_for('admin.email_templates') }}" class="nav-item-link {% if request.endpoint == 'admin.email_templates' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+            Templates
+          </a>
+        </li>
+        {% endif %}
         <li>
           <a href="javascript:void(0)" onclick="showAdminDocModal('Documents Module')" class="nav-item-link">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>

@@ -9,8 +9,11 @@ from sqlalchemy.orm import joinedload
 from app.extensions import db
 from app.models import (
     User, Student, College, Department, Application, Internship, InternshipPlan, ProjectAssignment, WeeklyMilestone,
-    WeeklyTask, WeeklySubmission, Meeting, Notification
+    WeeklyTask, WeeklySubmission, Meeting, Notification, Payment, IssuedDocument, CertificateVerification
 )
+from app.services.cashfree_service import CashfreeService
+from app.services.document_service import DocumentService
+from app.services.external_payment_service import ExternalPaymentService
 from app.services.mentor_service import get_approved_mentors, APPROVED_MENTOR_EMAILS
 
 student_bp = Blueprint('student', __name__)
@@ -201,6 +204,12 @@ def dashboard():
     notifications = current_user.notifications.limit(5).all()
     progress_percent = assignment.progress_percent if assignment else 0
 
+    is_eligible = internship.is_eligible_for_payment if internship else False
+    is_paid = internship.is_payment_verified if internship else False
+    fee = internship.completion_fee if internship else 1.0
+    payment_status = internship.payment_status_state if internship else 'NOT_ELIGIBLE'
+    latest_payment = internship.latest_payment_record if internship else None
+
     return render_template(
         'student/dashboard.html',
         student=student,
@@ -211,7 +220,12 @@ def dashboard():
         current_milestone=current_milestone,
         upcoming_meeting=upcoming_meeting,
         notifications=notifications,
-        progress_percent=progress_percent
+        progress_percent=progress_percent,
+        is_eligible=is_eligible,
+        is_paid=is_paid,
+        fee=fee,
+        payment_status=payment_status,
+        latest_payment=latest_payment
     )
 
 
@@ -530,7 +544,257 @@ def mark_all_read():
 def documents():
     student = get_current_student()
     internship = student.active_internship
-    return render_template('student/documents.html', student=student, internship=internship)
+    is_eligible = internship.is_eligible_for_payment if internship else False
+    is_paid = internship.is_payment_verified if internship else False
+    fee = internship.completion_fee if internship else 1.0
+    payment_status = internship.payment_status_state if internship else 'NOT_ELIGIBLE'
+    latest_payment = internship.latest_payment_record if internship else None
+
+    return render_template(
+        'student/documents.html',
+        student=student,
+        internship=internship,
+        is_eligible=is_eligible,
+        is_paid=is_paid,
+        fee=fee,
+        payment_status=payment_status,
+        latest_payment=latest_payment
+    )
+
+
+# ─── Post-Completion Payment Routes ──────────────────────────────────────────
+
+@student_bp.route('/payment/claim-certificate', methods=['GET', 'POST'])
+@login_required
+def claim_certificate():
+    """
+    Secure Two-Application External Payment Handoff Initiator.
+    Called when student clicks 'Claim Certificate'.
+    Strictly verifies:
+    1. Student is authenticated.
+    2. Active internship exists.
+    3. All milestones are 100% completed and reviewed.
+    4. Admin has explicitly approved completion.
+    5. If already paid, redirects directly to unlocked documents.
+    Generates a cryptographically random, single-use, 10-minute handoff token
+    and redirects the student to the approved payment domain (https://antimatrix.co.in).
+    """
+    student = get_current_student()
+    internship = student.active_internship
+
+    if not internship:
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({'success': False, 'error': 'No active internship record found.'}), 404
+        flash('No active internship record found.', 'warning')
+        return redirect(url_for('student.dashboard'))
+
+    # If already verified paid, redirect directly to unlocked credentials
+    if internship.is_payment_verified:
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({
+                'success': True,
+                'already_paid': True,
+                'redirect_url': url_for('student.documents')
+            })
+        flash('Your completion fee has already been paid and verified. Your certificates are unlocked!', 'info')
+        return redirect(url_for('student.documents'))
+
+    # Strict payment eligibility guard
+    if not internship.is_eligible_for_payment:
+        msg = 'Certificate claim is not available. Completion payment becomes accessible only after all milestones are completed, reviewed, and explicitly approved by an administrator.'
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({'success': False, 'error': msg}), 403
+        flash(msg, 'warning')
+        return redirect(url_for('student.dashboard'))
+
+    # Create cryptographic single-use handoff
+    res = ExternalPaymentService.create_handoff(student=student, internship=internship)
+    if not res.get('success'):
+        err_msg = res.get('error', 'Unable to initiate payment handoff. Please try again.')
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify(res), 400
+        flash(err_msg, 'danger')
+        return redirect(url_for('student.dashboard'))
+
+    # Return JSON or redirect to antimatrix.co.in
+    if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return jsonify(res), 200
+
+    return redirect(res['redirect_url'])
+
+
+@student_bp.route('/payment/return', methods=['GET'])
+def payment_return():
+    """
+    Return landing URL after student completes or exits payment on https://antimatrix.co.in.
+    Redirects student to documents page once authenticated.
+    """
+    if current_user.is_authenticated and getattr(current_user, 'role', '') == 'student':
+        student = get_current_student()
+        internship = student.active_internship if student else None
+        if internship and internship.is_payment_verified:
+            flash('Payment verified successfully! Your official certificate and credentials have been unlocked.', 'success')
+        else:
+            flash('Thank you. If your payment was completed, your credentials will unlock automatically once confirmed.', 'info')
+        return redirect(url_for('student.documents'))
+
+    flash('Payment process complete. Please sign in to access your issued credentials.', 'info')
+    return redirect(url_for('auth.login', next=url_for('student.documents')))
+
+
+@student_bp.route('/payment/checkout')
+@login_required
+def payment_checkout():
+    """
+    Hosted Cashfree Payment Checkout page.
+    Strictly blocked until all 4 eligibility conditions are fulfilled:
+    1. Internship requirements completed (100% progress).
+    2. Submissions reviewed.
+    3. Explicit admin completion approval granted.
+    4. Account eligible for certification.
+    """
+    student = get_current_student()
+    internship = student.active_internship
+
+    if not internship:
+        flash('No active internship record found.', 'warning')
+        return redirect(url_for('student.dashboard'))
+
+    # Strict payment eligibility guard
+    if not internship.is_eligible_for_payment:
+        flash('Payment is not available. Completion payment becomes accessible only after all milestones are completed, reviewed, and explicitly approved by an administrator.', 'warning')
+        return redirect(url_for('student.dashboard'))
+
+    # If already verified paid, redirect directly to unlocked credentials
+    if internship.is_payment_verified:
+        flash('Your completion fee has already been paid and verified. Your certificates are unlocked!', 'info')
+        return redirect(url_for('student.documents'))
+
+    fee_amount = internship.completion_fee
+    latest_payment = internship.latest_payment_record
+    cfg = CashfreeService.get_config()
+
+    return render_template(
+        'student/payment_checkout.html',
+        student=student,
+        internship=internship,
+        fee_amount=fee_amount,
+        latest_payment=latest_payment,
+        cf_env='sandbox' if cfg['env'] != 'PROD' else 'production',
+        is_simulated=not cfg['is_live_configured']
+    )
+
+
+@student_bp.route('/payment/create-order', methods=['POST'])
+@login_required
+def payment_create_order():
+    """
+    Server-side order creation.
+    Authenticates student, verifies eligibility on backend, retrieves fee from config,
+    and returns payment_session_id to frontend Cashfree SDK.
+    Never accepts fee or student identity from untrusted frontend input.
+    """
+    student = get_current_student()
+    internship = student.active_internship
+
+    if not internship:
+        return jsonify({'success': False, 'error': 'No active internship found.'}), 404
+
+    return_url = f"{url_for('student.payment_callback', _external=True)}?order_id={{order_id}}"
+    res = CashfreeService.create_order(
+        student=student,
+        internship=internship,
+        return_url=return_url
+    )
+
+    status_code = 200 if res.get('success') else (400 if not res.get('already_paid') else 200)
+    return jsonify(res), status_code
+
+
+@student_bp.route('/payment/callback')
+@login_required
+def payment_callback():
+    """
+    Redirect landing endpoint after Cashfree hosted checkout.
+    Independently verifies payment status with Cashfree backend API before granting access.
+    """
+    student = get_current_student()
+    order_id = request.args.get('order_id', '').strip()
+
+    if not order_id:
+        flash('Missing order reference from payment gateway.', 'danger')
+        return redirect(url_for('student.dashboard'))
+
+    # Independent backend verification
+    res = CashfreeService.verify_order_payment(
+        order_id=order_id,
+        student_id=student.id,
+        allow_simulated=True
+    )
+
+    if res.get('success') and res.get('payment_status') == 'paid':
+        flash('Payment verified successfully! Your official certificate and credentials have been unlocked.', 'success')
+        return redirect(url_for('student.documents'))
+    else:
+        err_msg = res.get('error', 'Payment verification was incomplete or unsuccessful.')
+        flash(f'Payment outcome: {err_msg} You can retry payment when ready.', 'warning')
+        return redirect(url_for('student.payment_checkout'))
+
+
+@student_bp.route('/payment/verify/<order_id>', methods=['POST'])
+@login_required
+def payment_verify_api(order_id):
+    """AJAX endpoint for asynchronous frontend checkout status polling."""
+    student = get_current_student()
+    res = CashfreeService.verify_order_payment(
+        order_id=order_id,
+        student_id=student.id,
+        allow_simulated=True
+    )
+    if res.get('success') and res.get('payment_status') == 'paid':
+        res['redirect_url'] = url_for('student.documents')
+    return jsonify(res)
+
+
+# ─── Certificate & Letter Protected Downloads ────────────────────────────────
+
+@student_bp.route('/documents/download/<doc_type>')
+@login_required
+def download_document(doc_type):
+    """
+    Secure backend document download route.
+    Strictly verifies payment status before generating or serving files:
+    - Rejects unpaid students with 403 Forbidden.
+    - Prevents direct URL tampering or bypassing payment.
+    """
+    student = get_current_student()
+    internship = student.active_internship
+
+    if not internship:
+        flash('No active internship found.', 'danger')
+        abort(404)
+
+    # Strict backend payment protection
+    if not internship.is_payment_verified:
+        flash('Access Denied: Official certificate and experience credentials require verified completion payment.', 'danger')
+        abort(403)
+
+    doc_info = DocumentService.get_document_file_path(doc_type, student, internship)
+    if not doc_info:
+        flash(f'The requested document ({doc_type}) is not eligible for your internship track.', 'warning')
+        abort(404)
+
+    file_path, mimetype, download_name = doc_info
+    if not os.path.exists(file_path):
+        flash('Document file could not be located. Please contact support.', 'danger')
+        abort(404)
+
+    return send_file(
+        file_path,
+        mimetype=mimetype,
+        as_attachment=True,
+        download_name=download_name
+    )
 
 
 ALLOWED_PROFILE_YEARS = {'1st Year', '2nd Year', '3rd Year', '4th Year', 'Final Year', '4th Year / Final Year'}

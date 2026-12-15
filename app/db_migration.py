@@ -57,6 +57,9 @@ def run_safe_schema_migrations(app=None):
                     conn.execute(text("ALTER TABLE IF EXISTS public.users ADD COLUMN IF NOT EXISTS employee_id VARCHAR(100);"))
                     conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS employee_id VARCHAR(100);"))
                     conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_employee_id ON users (employee_id) WHERE employee_id IS NOT NULL;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.users ADD COLUMN IF NOT EXISTS login_user_id VARCHAR(50);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS login_user_id VARCHAR(50);"))
+                    conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_login_user_id ON users (login_user_id) WHERE login_user_id IS NOT NULL;"))
                     conn.execute(text("ALTER TABLE IF EXISTS public.users ALTER COLUMN name DROP NOT NULL;"))
                     conn.execute(text("ALTER TABLE IF EXISTS users ALTER COLUMN name DROP NOT NULL;"))
                     conn.execute(text("ALTER TABLE IF EXISTS public.users ADD COLUMN IF NOT EXISTS full_name VARCHAR(100);"))
@@ -130,6 +133,157 @@ def run_safe_schema_migrations(app=None):
                     conn.execute(text("UPDATE payments SET status = payment_status WHERE status IS NULL AND payment_status IS NOT NULL;"))
                     conn.execute(text("UPDATE public.payments SET gateway = 'cashfree' WHERE gateway IS NULL;"))
                     conn.execute(text("UPDATE payments SET gateway = 'cashfree' WHERE gateway IS NULL;"))
+
+                    # Safe non-destructive synchronization for internships completion approval
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS admin_approval_status VARCHAR(30) DEFAULT 'PENDING';"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS admin_approval_status VARCHAR(30) DEFAULT 'PENDING';"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS completion_approved_at TIMESTAMP;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS completion_approved_at TIMESTAMP;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS completion_approved_by INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS completion_approved_by INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS completion_notes TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS completion_notes TEXT;"))
+
+                    # Safe non-destructive payments.internship_id and application_id nullability
+                    conn.execute(text("ALTER TABLE IF EXISTS public.payments ADD COLUMN IF NOT EXISTS internship_id INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS payments ADD COLUMN IF NOT EXISTS internship_id INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.payments ADD COLUMN IF NOT EXISTS handoff_reference VARCHAR(100);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS payments ADD COLUMN IF NOT EXISTS handoff_reference VARCHAR(100);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.payments ALTER COLUMN application_id DROP NOT NULL;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS payments ALTER COLUMN application_id DROP NOT NULL;"))
+
+                    # Safe non-destructive creation for payment_handoffs table
+                    conn.execute(text("""
+                        CREATE TABLE IF NOT EXISTS public.payment_handoffs (
+                            id SERIAL PRIMARY KEY,
+                            handoff_token VARCHAR(128) UNIQUE NOT NULL,
+                            reference_id VARCHAR(100) UNIQUE NOT NULL,
+                            student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                            internship_id INTEGER NOT NULL REFERENCES internships(id) ON DELETE CASCADE,
+                            amount FLOAT NOT NULL,
+                            currency VARCHAR(10) DEFAULT 'INR' NOT NULL,
+                            purpose VARCHAR(255) DEFAULT 'Internship Completion Credential Verification' NOT NULL,
+                            status VARCHAR(30) DEFAULT 'PENDING' NOT NULL,
+                            is_consumed BOOLEAN DEFAULT FALSE NOT NULL,
+                            consumed_at TIMESTAMP,
+                            expires_at TIMESTAMP NOT NULL,
+                            payment_id INTEGER REFERENCES payments(id),
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+                        );
+                    """))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_payment_handoffs_token ON public.payment_handoffs (handoff_token);"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_payment_handoffs_ref ON public.payment_handoffs (reference_id);"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_payment_handoffs_student ON public.payment_handoffs (student_id);"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_payment_handoffs_internship ON public.payment_handoffs (internship_id);"))
+
+                    # Safe non-destructive creation for Assessment Site candidate issuance & activation tokens
+                    conn.execute(text("""
+                        CREATE TABLE IF NOT EXISTS public.candidate_account_issuances (
+                            id SERIAL PRIMARY KEY,
+                            candidate_id VARCHAR(64) UNIQUE NOT NULL,
+                            application_id VARCHAR(64),
+                            offer_letter_number VARCHAR(60),
+                            candidate_name VARCHAR(160) NOT NULL,
+                            candidate_email VARCHAR(150) NOT NULL,
+                            candidate_phone VARCHAR(30),
+                            department VARCHAR(120),
+                            offered_role VARCHAR(150),
+                            internship_duration VARCHAR(50),
+                            offer_status VARCHAR(40) DEFAULT 'ISSUED' NOT NULL,
+                            offer_verified_at TIMESTAMP,
+                            user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+                            student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+                            internship_id INTEGER REFERENCES internships(id) ON DELETE SET NULL,
+                            employee_id VARCHAR(50),
+                            login_user_id VARCHAR(50) UNIQUE,
+                            account_creation_status VARCHAR(40) DEFAULT 'PENDING' NOT NULL,
+                            email_delivery_status VARCHAR(40) DEFAULT 'PENDING' NOT NULL,
+                            issuance_status VARCHAR(50) DEFAULT 'OFFER_ISSUED_PENDING' NOT NULL,
+                            email_provider_id VARCHAR(255),
+                            email_retry_count INTEGER DEFAULT 0 NOT NULL,
+                            retry_history_json TEXT,
+                            credentials_issued_at TIMESTAMP,
+                            last_email_retry_at TIMESTAMP,
+                            error_details TEXT,
+                            issued_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+                        );
+                    """))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.candidate_account_issuances ADD COLUMN IF NOT EXISTS department VARCHAR(120);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.candidate_account_issuances ADD COLUMN IF NOT EXISTS login_user_id VARCHAR(50);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.candidate_account_issuances ADD COLUMN IF NOT EXISTS email_retry_count INTEGER DEFAULT 0 NOT NULL;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.candidate_account_issuances ADD COLUMN IF NOT EXISTS retry_history_json TEXT;"))
+                    conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_cai_candidate_id ON public.candidate_account_issuances (candidate_id);"))
+                    conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_cai_login_user_id ON public.candidate_account_issuances (login_user_id) WHERE login_user_id IS NOT NULL;"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_cai_email ON public.candidate_account_issuances (candidate_email);"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_cai_status ON public.candidate_account_issuances (issuance_status);"))
+
+                    conn.execute(text("""
+                        CREATE TABLE IF NOT EXISTS public.onboarding_email_templates (
+                            id SERIAL PRIMARY KEY,
+                            template_key VARCHAR(64) UNIQUE NOT NULL,
+                            name VARCHAR(120) NOT NULL,
+                            subject VARCHAR(255) NOT NULL,
+                            body_template TEXT NOT NULL,
+                            is_active BOOLEAN DEFAULT TRUE NOT NULL,
+                            updated_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+                        );
+                    """))
+                    conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_oet_template_key ON public.onboarding_email_templates (template_key);"))
+
+                    conn.execute(text("""
+                        CREATE TABLE IF NOT EXISTS public.account_activation_tokens (
+                            id SERIAL PRIMARY KEY,
+                            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                            issuance_id INTEGER REFERENCES candidate_account_issuances(id) ON DELETE CASCADE,
+                            token_hash VARCHAR(128) UNIQUE NOT NULL,
+                            expires_at TIMESTAMP NOT NULL,
+                            is_used BOOLEAN DEFAULT FALSE NOT NULL,
+                            used_at TIMESTAMP,
+                            is_revoked BOOLEAN DEFAULT FALSE NOT NULL,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+                        );
+                    """))
+                    conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_aat_token_hash ON public.account_activation_tokens (token_hash);"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_aat_user_id ON public.account_activation_tokens (user_id);"))
+
+                    # Phase 5 additive columns (Project versioning/archival, Allocation tracking, JSON Import schema)
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS domain VARCHAR(120);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS domain VARCHAR(120);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS allocation_status VARCHAR(40) DEFAULT 'PENDING';"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS allocation_status VARCHAR(40) DEFAULT 'PENDING';"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS expected_deliverables_json TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS projects ADD COLUMN IF NOT EXISTS expected_deliverables_json TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS prerequisites_json TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS projects ADD COLUMN IF NOT EXISTS prerequisites_json TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS projects ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS projects ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_weeks ADD COLUMN IF NOT EXISTS start_week INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_weeks ADD COLUMN IF NOT EXISTS end_week INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_weeks ADD COLUMN IF NOT EXISTS weight INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_tasks ADD COLUMN IF NOT EXISTS task_code VARCHAR(60);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_tasks ADD COLUMN IF NOT EXISTS deliverables_json TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.task_import_history ADD COLUMN IF NOT EXISTS schema_version VARCHAR(20);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.task_import_history ADD COLUMN IF NOT EXISTS action_mode VARCHAR(30);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_assignments ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_assignments ADD COLUMN IF NOT EXISTS is_primary BOOLEAN DEFAULT TRUE;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_assignments ADD COLUMN IF NOT EXISTS project_version INTEGER DEFAULT 1;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_assignments ADD COLUMN IF NOT EXISTS project_snapshot_json TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_assignments ADD COLUMN IF NOT EXISTS reassigned_from_id INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_assignments ADD COLUMN IF NOT EXISTS reassignment_reason TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_assignments ADD COLUMN IF NOT EXISTS manual_override BOOLEAN DEFAULT FALSE;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.project_assignments ADD COLUMN IF NOT EXISTS override_reason TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.weekly_milestones ADD COLUMN IF NOT EXISTS start_week INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.weekly_milestones ADD COLUMN IF NOT EXISTS end_week INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.weekly_milestones ADD COLUMN IF NOT EXISTS weight INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.weekly_tasks ADD COLUMN IF NOT EXISTS task_code VARCHAR(60);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.weekly_tasks ADD COLUMN IF NOT EXISTS deliverables_json TEXT;"))
             logger.info("Immediate PostgreSQL DDL for users, students, applications, and payments executed successfully.")
         except Exception as e:
             logger.warning(f"Immediate PostgreSQL DDL notice: {e}")
@@ -171,6 +325,31 @@ def run_safe_schema_migrations(app=None):
             logger.info("Index 'ix_users_employee_id' verified.")
         except Exception as e:
             logger.warning(f"Note on index 'ix_users_employee_id': {e}")
+
+        if 'login_user_id' not in existing_user_cols:
+            logger.info("Migrating table 'users': adding missing column 'login_user_id'...")
+            with engine.connect() as conn:
+                with conn.begin():
+                    if is_postgres:
+                        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS login_user_id VARCHAR(50);"))
+                    else:
+                        conn.execute(text("ALTER TABLE users ADD COLUMN login_user_id VARCHAR(50);"))
+            logger.info("Column 'users.login_user_id' successfully added.")
+
+        try:
+            with engine.connect() as conn:
+                with conn.begin():
+                    if is_postgres:
+                        conn.execute(text(
+                            "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_login_user_id ON users (login_user_id) WHERE login_user_id IS NOT NULL;"
+                        ))
+                    elif is_sqlite:
+                        conn.execute(text(
+                            "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_login_user_id ON users (login_user_id);"
+                        ))
+            logger.info("Index 'ix_users_login_user_id' verified.")
+        except Exception as e:
+            logger.warning(f"Note on index 'ix_users_login_user_id': {e}")
 
         # Step 3: Backfill existing users with NULL employee_id safely and deterministically
         _backfill_existing_users(engine, is_postgres)

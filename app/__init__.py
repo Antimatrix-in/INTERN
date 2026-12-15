@@ -54,6 +54,7 @@ def create_app(config_class=Config):
     @login_manager.unauthorized_handler
     def handle_unauthorized():
         if (request.path.startswith('/admin/upload-tasks') or 
+            request.path.startswith('/admin/api/') or
             request.is_json or 
             'application/json' in request.headers.get('Accept', '') or 
             request.headers.get('X-Requested-With') == 'XMLHttpRequest'):
@@ -70,6 +71,7 @@ def create_app(config_class=Config):
     def handle_csrf_error(e):
         reason = getattr(e, 'description', 'The CSRF token is missing or invalid.')
         if (request.path.startswith('/admin/upload-tasks') or 
+            request.path.startswith('/admin/api/') or
             request.is_json or 
             'application/json' in request.headers.get('Accept', '') or 
             request.headers.get('X-Requested-With') == 'XMLHttpRequest'):

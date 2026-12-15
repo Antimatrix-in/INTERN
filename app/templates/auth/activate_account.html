@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Activate Account — ANTI MATRIX Internship Portal</title>
+
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-body">
+
+  <div class="auth-wrapper">
+    <div class="auth-brand-center">
+      <a href="https://www.antimatrix.co.in/" target="_blank" rel="noopener noreferrer" title="Anti-Matrix" style="display: inline-block;">
+        <img src="{{ url_for('static', filename='img/logo.png') }}" alt="ANTI-MATRIX" class="auth-master-logo">
+      </a>
+    </div>
+
+    <div class="auth-card" style="max-width: 480px;">
+      {% if token_valid and user %}
+        <div class="auth-header">
+          <div class="auth-badge">
+            <span class="auth-badge-dot"></span>
+            <span>ACCOUNT ACTIVATION</span>
+          </div>
+          <h1 class="auth-title">Set Your Password</h1>
+          <p class="auth-subtitle">
+            Welcome to Anti-Matrix, <strong>{{ user.full_name }}</strong>.
+            {% if user.login_user_id %}
+              Your Login User ID is <span class="mono" style="color: var(--brand-primary); font-weight: 700;">{{ user.login_user_id }}</span>
+              (Employee ID: <span class="mono" style="font-weight: 700;">{{ user.employee_id }}</span>).
+            {% else %}
+              Your Employee ID is <span class="mono" style="color: var(--brand-primary); font-weight: 700;">{{ user.employee_id }}</span>.
+            {% endif %}
+            Choose a secure password to activate your Internship Portal account.
+          </p>
+        </div>
+
+        {% include 'partials/alerts.html' %}
+
+        <form method="POST" action="{{ url_for('auth.activate_account', token=token) }}" novalidate>
+          {{ form.hidden_tag() }}
+
+          <div class="form-group">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+              <label for="new_password" class="form-label" style="margin-bottom: 0;">Create Password</label>
+              <button type="button" onclick="toggleVisibility('new_password', 'newPwToggle')" style="background: none; border: none; color: var(--text-muted); font-size: 0.775rem; cursor: pointer;">
+                <span id="newPwToggle">Show</span>
+              </button>
+            </div>
+            {{ form.new_password(id="new_password", class="form-control", placeholder="Minimum 8 characters", autofocus=true) }}
+            {% for error in form.new_password.errors %}
+              <div class="form-error">{{ error }}</div>
+            {% endfor %}
+          </div>
+
+          <div class="form-group">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+              <label for="confirm_password" class="form-label" style="margin-bottom: 0;">Confirm Password</label>
+              <button type="button" onclick="toggleVisibility('confirm_password', 'confirmPwToggle')" style="background: none; border: none; color: var(--text-muted); font-size: 0.775rem; cursor: pointer;">
+                <span id="confirmPwToggle">Show</span>
+              </button>
+            </div>
+            {{ form.confirm_password(id="confirm_password", class="form-control", placeholder="Re-enter password") }}
+            {% for error in form.confirm_password.errors %}
+              <div class="form-error">{{ error }}</div>
+            {% endfor %}
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top: 1.5rem; font-weight: 700; letter-spacing: 0.04em;">
+            ACTIVATE ACCOUNT &amp; SET PASSWORD →
+          </button>
+        </form>
+      {% else %}
+        <div class="auth-header">
+          <div class="auth-badge" style="border-color: rgba(239, 68, 68, 0.35); color: #EF4444;">
+            <span class="auth-badge-dot" style="background: #EF4444;"></span>
+            <span>ACTIVATION LINK UNAVAILABLE</span>
+          </div>
+          <h1 class="auth-title">Unable to Activate</h1>
+          <p class="auth-subtitle" style="color: #F87171;">
+            {{ token_error or 'This activation link is invalid, expired, or has already been used.' }}
+          </p>
+        </div>
+
+        <div style="margin-top: 1.5rem; display: flex; flex-direction: column; gap: 0.75rem;">
+          <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-block">Go to Employee Sign In</a>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <script>
+    function toggleVisibility(inputId, toggleSpanId) {
+      const input = document.getElementById(inputId);
+      const span = document.getElementById(toggleSpanId);
+      if (input && span) {
+        if (input.type === 'password') {
+          input.type = 'text';
+          span.innerText = 'Hide';
+        } else {
+          input.type = 'password';
+          span.innerText = 'Show';
+        }
+      }
+    }
+  </script>
+</body>
+</html>

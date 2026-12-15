@@ -3,19 +3,28 @@
 {% block title %}Create Employee — ANTI MATRIX Admin{% endblock %}
 
 {% block content %}
-<div style="padding: 2rem 2.5rem; max-width: 900px;">
+<div style="padding: 2rem 2.5rem; max-width: 1280px;">
 
-  <div style="margin-bottom: 1.75rem;">
-    <a href="{{ url_for('admin.employees_list') }}" style="display:inline-flex;align-items:center;gap:0.4rem;color:var(--text-muted);font-size:0.85rem;text-decoration:none;margin-bottom:0.75rem;" onmouseover="this.style.color='#60A5FA'" onmouseout="this.style.color='var(--text-muted)'">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-      Back to Employees
-    </a>
-    <h1 style="font-size: 1.5rem; font-weight: 800; color: var(--text-primary); margin: 0 0 0.25rem;">Create Employee</h1>
-    <p style="color: var(--text-muted); font-size: 0.875rem; margin: 0;">Convert an approved career application into an active employee account</p>
+  <!-- Header -->
+  <div style="margin-bottom: 1.75rem; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem;">
+    <div>
+      <a href="{{ url_for('admin.employees_list') }}" style="display:inline-flex;align-items:center;gap:0.4rem;color:var(--text-muted);font-size:0.85rem;text-decoration:none;margin-bottom:0.75rem;" onmouseover="this.style.color='#60A5FA'" onmouseout="this.style.color='var(--text-muted)'">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        Back to Employees
+      </a>
+      <h1 style="font-size: 1.55rem; font-weight: 800; color: var(--text-primary); margin: 0 0 0.25rem;">Create Employee &amp; Issue Credentials</h1>
+      <p style="color: var(--text-muted); font-size: 0.875rem; margin: 0;">Onboard offer-issued candidates from the Assessment Site or fall back to manual Application ID lookup</p>
+    </div>
+
+    <div style="display: flex; gap: 0.65rem; align-items: center;">
+      <a href="#manualLookupSection" class="btn btn-secondary" style="font-size: 0.82rem; padding: 0.5rem 0.95rem;">
+        Manual Application Lookup ↓
+      </a>
+    </div>
   </div>
 
   {% if created %}
-  <!-- ── SUCCESS: Show generated credentials ───────────────────────────────── -->
+  <!-- ── SUCCESS (Manual Creation): Show generated credentials ───────────────── -->
   <div style="background: linear-gradient(135deg, rgba(16,185,129,0.12), rgba(16,185,129,0.04)); border: 1px solid rgba(16,185,129,0.3); border-radius: 16px; padding: 2rem; margin-bottom: 2rem;">
     <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:1.5rem;">
       <div style="width:44px;height:44px;border-radius:50%;background:rgba(16,185,129,0.2);display:flex;align-items:center;justify-content:center;">
@@ -28,8 +37,8 @@
     </div>
 
     <div style="background:rgba(0,0,0,0.25);border-radius:12px;padding:1.25rem;margin-bottom:1.25rem;">
-      <div style="font-size:0.75rem;font-weight:700;color:var(--text-muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:1rem;">Login Credentials & Assigned Problem</div>
-      
+      <div style="font-size:0.75rem;font-weight:700;color:var(--text-muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:1rem;">Login Credentials &amp; Assigned Problem</div>
+
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem;">
         <div>
           <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.3rem;">Employee ID (Login)</div>
@@ -65,17 +74,205 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
         View All Employees
       </a>
-      <a href="{{ url_for('admin.create_employee') }}" class="btn btn-secondary">Create Another Employee</a>
+      <a href="{{ url_for('admin.create_employee') }}" class="btn btn-secondary">Back to Create Employee</a>
       <a href="{{ url_for('admin.employee_tasks') }}" class="btn btn-secondary">Manage Employee Tasks</a>
     </div>
   </div>
 
   {% else %}
-  <!-- ── APPLICATION LOOKUP FORM ────────────────────────────────────────────── -->
-  <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; overflow: hidden; margin-bottom: 1.5rem;">
+
+  <!-- ── SECTION 1: ASSESSMENT SITE VERIFIED OFFER-ISSUED CANDIDATES ─────────── -->
+  <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; overflow: hidden; margin-bottom: 2rem; box-shadow: 0 8px 24px rgba(0,0,0,0.18);">
+    <div style="padding: 1.35rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: linear-gradient(135deg, rgba(59,130,246,0.08), rgba(16,185,129,0.04)); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.25rem;">
+          <h2 style="font-size: 1.05rem; font-weight: 800; color: var(--text-primary); margin: 0;">Candidates with Issued Offers</h2>
+          <span style="font-size: 0.72rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.3);">
+            Live Assessment Site Sync
+          </span>
+        </div>
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0;">
+          Displays verified Assessment Site Candidates whose offer letters have already been issued and emailed. Click <strong>Issue Credentials</strong> to provision an AIM login User ID, Employee ID, and single-use activation email.
+        </p>
+      </div>
+
+      <button type="button" id="refreshCandidatesBtn" onclick="loadAssessmentCandidates(1)" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 700; white-space: nowrap;">
+        <svg id="refreshSpinnerIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        <span id="refreshBtnText">Refresh Candidates</span>
+      </button>
+    </div>
+
+    <!-- Search & Filter Toolbar -->
+    <div style="padding: 1.15rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.015); display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
+      <div style="flex: 2; min-width: 240px; position: relative;">
+        <svg style="position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--text-muted);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="assessmentSearchInput" placeholder="Search by candidate name, email, or candidate ID..."
+               style="width: 100%; box-sizing: border-box; padding: 0.65rem 0.9rem 0.65rem 2.45rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.85rem; outline: none;">
+      </div>
+
+      <select id="offerStatusFilter" onchange="loadAssessmentCandidates(1)"
+              style="padding: 0.65rem 0.85rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.85rem; min-width: 165px;">
+        <option value="issued">Offer Status: Issued</option>
+        <option value="">Offer Status: All Eligible</option>
+      </select>
+
+      <select id="accountStatusFilter" onchange="loadAssessmentCandidates(1)"
+              style="padding: 0.65rem 0.85rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.85rem; min-width: 185px;">
+        <option value="">Account Status: All</option>
+        <option value="pending">Account Status: Pending</option>
+        <option value="created">Account Status: Created</option>
+      </select>
+
+      <button type="button" onclick="loadAssessmentCandidates(1)" class="btn btn-secondary" style="padding: 0.65rem 1.1rem; font-size: 0.85rem; font-weight: 600;">
+        Search
+      </button>
+    </div>
+
+    <!-- Action Feedback Toast / Banner -->
+    <div id="assessmentActionBanner" style="display: none; margin: 1rem 1.5rem 0; padding: 0.9rem 1.15rem; border-radius: 10px; font-size: 0.86rem; line-height: 1.45;"></div>
+
+    <!-- Error Notice Box (Assessment Site Unavailable / Auth Failed) -->
+    <div id="assessmentErrorBox" style="display: none; margin: 1rem 1.5rem; padding: 1.15rem 1.25rem; background: rgba(239,68,68,0.09); border: 1px solid rgba(239,68,68,0.3); border-radius: 12px; color: #FCA5A5; font-size: 0.87rem;">
+      <div style="display: flex; align-items: flex-start; gap: 0.75rem; justify-content: space-between; flex-wrap: wrap;">
+        <div style="display: flex; gap: 0.7rem; align-items: flex-start; flex: 1;">
+          <svg style="flex-shrink:0; margin-top: 2px;" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <div>
+            <div style="font-weight: 700; color: #F87171; margin-bottom: 0.25rem;">Assessment Site Synchronization Notice</div>
+            <div id="assessmentErrorText">Unable to connect to the Assessment Site API.</div>
+          </div>
+        </div>
+        <button type="button" onclick="loadAssessmentCandidates(1)" class="btn btn-secondary btn-sm" style="font-size: 0.78rem;">Retry Connection</button>
+      </div>
+    </div>
+
+    <!-- Candidates Table -->
+    <div style="overflow-x: auto;">
+      <table style="width: 100%; border-collapse: collapse; min-width: 1280px; font-size: 0.84rem;">
+        <thead>
+          <tr style="border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.02);">
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Application ID</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Candidate Name</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Email</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Phone Number</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Department</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Internship Role</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Duration</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Offer Status</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Account Status</th>
+            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Email Status</th>
+            <th style="padding: 0.9rem 1rem; text-align: right; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Action</th>
+          </tr>
+        </thead>
+        <tbody id="assessmentCandidatesTbody">
+          <tr>
+            <td colspan="11" style="padding: 2.5rem 1rem; text-align: center; color: var(--text-muted);">
+              Loading verified offer-issued candidates from Assessment Site...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination Bar -->
+    <div id="assessmentPaginationBar" style="padding: 0.95rem 1.5rem; border-top: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; font-size: 0.82rem; color: var(--text-muted);">
+      <div id="assessmentPaginationInfo">Showing 0 candidates</div>
+      <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <button type="button" id="prevPageBtn" onclick="changeAssessmentPage(-1)" class="btn btn-secondary btn-sm" disabled>← Previous</button>
+        <span id="pageIndicator" style="font-weight: 600; color: var(--text-primary);">Page 1 of 1</span>
+        <button type="button" id="nextPageBtn" onclick="changeAssessmentPage(1)" class="btn btn-secondary btn-sm" disabled>Next →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── TRACKED ISSUANCE & EMAIL RETRY LOG (LOCAL AUDIT PANEL) ─────────────── -->
+  {% if recent_issuances %}
+  <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; overflow: hidden; margin-bottom: 2rem;">
+    <div style="padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.02); display: flex; justify-content: space-between; align-items: center;">
+      <div>
+        <h3 style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary); margin: 0;">Recent Credential Issuance &amp; Email Tracking</h3>
+        <p style="font-size: 0.78rem; color: var(--text-muted); margin: 0.15rem 0 0;">Local audit log of onboarded Assessment Site candidates and onboarding email delivery status</p>
+      </div>
+    </div>
+    <div style="overflow-x: auto;">
+      <table style="width: 100%; border-collapse: collapse; min-width: 900px; font-size: 0.82rem;">
+        <thead>
+          <tr style="border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.015);">
+            <th style="padding: 0.75rem 1rem; text-align: left; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;">Application / Candidate ID</th>
+            <th style="padding: 0.75rem 1rem; text-align: left; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;">User ID / Employee ID</th>
+            <th style="padding: 0.75rem 1rem; text-align: left; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;">Candidate</th>
+            <th style="padding: 0.75rem 1rem; text-align: left; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;">Status</th>
+            <th style="padding: 0.75rem 1rem; text-align: left; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;">Audit / Retry Info</th>
+            <th style="padding: 0.75rem 1rem; text-align: right; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in recent_issuances %}
+          <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+            <td style="padding: 0.75rem 1rem; font-family: var(--font-mono); color: #60A5FA; font-weight: 700;">{{ rec.application_id or rec.candidate_id }}</td>
+            <td style="padding: 0.75rem 1rem; font-family: var(--font-mono);">
+              {% if rec.login_user_id %}
+              <div style="color: #34D399; font-weight: 800;">{{ rec.login_user_id }}</div>
+              {% endif %}
+              <div style="color: #FBBF24; font-weight: 700; font-size: 0.76rem;">{{ rec.employee_id or '—' }}</div>
+            </td>
+            <td style="padding: 0.75rem 1rem;">
+              <div style="font-weight: 600; color: var(--text-primary);">{{ rec.candidate_name }}</div>
+              <div style="font-size: 0.74rem; color: var(--text-muted);">{{ rec.candidate_email }}</div>
+            </td>
+            <td style="padding: 0.75rem 1rem;">
+              <span style="font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.55rem; border-radius: 999px;
+                {% if rec.issuance_status == 'CREDENTIALS_SENT' %}background: rgba(16,185,129,0.15); color: #34D399;
+                {% elif rec.issuance_status == 'EMAIL_FAILED' %}background: rgba(239,68,68,0.15); color: #F87171;
+                {% elif rec.issuance_status == 'ALREADY_REGISTERED' %}background: rgba(59,130,246,0.15); color: #60A5FA;
+                {% else %}background: rgba(245,158,11,0.15); color: #FBBF24;{% endif %}">
+                {{ rec.status_label }}
+              </span>
+              {% if rec.error_details %}
+              <div style="font-size: 0.72rem; color: #F87171; margin-top: 0.2rem;">{{ rec.error_details }}</div>
+              {% endif %}
+            </td>
+            <td style="padding: 0.75rem 1rem; font-size: 0.76rem; color: var(--text-muted);">
+              {% if rec.credentials_issued_at %}
+                <div>Issued: {{ rec.credentials_issued_at.strftime('%d %b %Y %H:%M UTC') }}</div>
+              {% elif rec.last_email_retry_at %}
+                <div>Last Retry: {{ rec.last_email_retry_at.strftime('%d %b %Y %H:%M UTC') }}</div>
+              {% else %}
+                <div>Created: {{ rec.created_at.strftime('%d %b %Y %H:%M UTC') }}</div>
+              {% endif %}
+              {% if rec.issuer %}
+                <div>By: {{ rec.issuer.full_name or rec.issuer.email }}</div>
+              {% endif %}
+              {% if rec.email_retry_count %}
+                <div>Retries: {{ rec.email_retry_count }}</div>
+              {% endif %}
+            </td>
+            <td style="padding: 0.75rem 1rem; text-align: right;">
+              {% if rec.issuance_status in ['EMAIL_FAILED', 'ACCOUNT_CREATED_EMAIL_PENDING'] %}
+                <button type="button" onclick="retryCandidateEmail('{{ rec.candidate_id }}', this)" class="btn btn-secondary btn-sm" style="font-size: 0.75rem; color: #FBBF24; border-color: rgba(245,158,11,0.35);">
+                  Retry Email
+                </button>
+              {% elif rec.student_id %}
+                <a href="{{ url_for('admin.employee_detail', student_id=rec.student_id) }}" class="btn btn-secondary btn-sm" style="font-size: 0.75rem;">
+                  View Profile →
+                </a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── SECTION 2 (FALLBACK): MANUAL APPLICATION ID LOOKUP ─────────────────── -->
+  <div id="manualLookupSection" style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; overflow: hidden; margin-bottom: 1.5rem;">
     <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(59,130,246,0.04);">
-      <h2 style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary); margin: 0 0 0.2rem;">Step 1: Lookup Application ID</h2>
-      <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0;">Enter the candidate's Application ID from the careers portal to fetch their details</p>
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <h2 style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary); margin: 0;">Fallback: Manual Application ID Lookup</h2>
+        <span style="font-size: 0.7rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(148,163,184,0.12); color: var(--text-muted); font-weight: 600;">Legacy Career Application Flow</span>
+      </div>
+      <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0.2rem 0 0;">Enter an existing Career Portal Application ID manually to fetch details and convert directly</p>
     </div>
     <div style="padding: 1.5rem;">
       <div style="display: flex; gap: 0.75rem; margin-bottom: 1rem;">
@@ -93,14 +290,14 @@
       </div>
       <div id="lookupError" style="display:none; padding: 0.75rem 1rem; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.25); border-radius: 8px; color: #F87171; font-size: 0.85rem; margin-bottom: 1rem;"></div>
       <div style="font-size:0.78rem; color: var(--text-muted);">
-        Test Application IDs: <span style="font-family:var(--font-mono); color:#60A5FA; cursor:pointer;" onclick="document.getElementById('applicationIdInput').value='AM-APP-2026-001'">AM-APP-2026-001</span> ·
+        Lookup Application IDs: <span style="font-family:var(--font-mono); color:#60A5FA; cursor:pointer;" onclick="document.getElementById('applicationIdInput').value='AM-APP-2026-001'">AM-APP-2026-001</span> ·
         <span style="font-family:var(--font-mono); color:#60A5FA; cursor:pointer;" onclick="document.getElementById('applicationIdInput').value='AM-APP-2026-002'">AM-APP-2026-002</span> ·
         <span style="font-family:var(--font-mono); color:#60A5FA; cursor:pointer;" onclick="document.getElementById('applicationIdInput').value='AM-APP-2026-003'">AM-APP-2026-003</span>
       </div>
     </div>
   </div>
 
-  <!-- ── CANDIDATE DETAILS CARD (shown after fetch) ─────────────────────────── -->
+  <!-- ── CANDIDATE DETAILS CARD (Manual Lookup Flow) ───────────────────────── -->
   <div id="candidateCard" style="display:none; background: var(--bg-card); border: 1px solid rgba(59,130,246,0.3); border-radius: 16px; overflow: hidden; margin-bottom: 1.5rem;">
     <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(59,130,246,0.06); display:flex;align-items:center;justify-content:space-between;gap:0.75rem;">
       <div style="display:flex;align-items:center;gap:0.75rem;">
@@ -116,7 +313,6 @@
     </div>
 
     <div style="padding: 1.5rem;">
-      <!-- Existing Employee Warning Banner (if already converted) -->
       <div id="alreadyExistsBanner" style="display:none; padding: 1rem 1.25rem; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.3); border-radius: 12px; margin-bottom: 1.5rem;">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;">
           <div style="display:flex;align-items:center;gap:0.75rem;">
@@ -130,26 +326,20 @@
         </div>
       </div>
 
-      <!-- Application Details Key-Value Grid -->
       <div style="margin-bottom: 1.5rem;">
         <div style="font-size:0.8rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.75rem;display:flex;align-items:center;gap:0.5rem;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#60A5FA" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           Applicant Details
         </div>
-        <div id="applicantGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.85rem; margin-bottom: 1.25rem;">
-          <!-- populated by JS -->
-        </div>
+        <div id="applicantGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.85rem; margin-bottom: 1.25rem;"></div>
 
         <div style="font-size:0.8rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.75rem;display:flex;align-items:center;gap:0.5rem;border-top:1px solid var(--border-subtle);padding-top:1rem;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FBBF24" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          Employee & Problem Allocation
+          Employee &amp; Problem Allocation
         </div>
-        <div id="employeeGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.85rem;">
-          <!-- populated by JS -->
-        </div>
+        <div id="employeeGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.85rem;"></div>
       </div>
 
-      <!-- Automatically Allocated Problem Preview Card -->
       <div id="allocatedProblemPreviewBox" style="display:none; padding: 1.25rem; background: rgba(139,92,246,0.08); border: 1px solid rgba(139,92,246,0.3); border-radius: 12px; margin-bottom: 1.5rem;">
         <div style="font-size:0.72rem;font-weight:700;color:#A78BFA;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.35rem;">
           🎯 Automatically Allocated Problem (Same-College Unique)
@@ -157,13 +347,12 @@
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
           <div>
             <span class="mono" id="allocProblemId" style="background:#8B5CF6;color:#FFF;font-weight:800;font-size:0.85rem;padding:0.2rem 0.6rem;border-radius:6px;margin-right:0.5rem;">P1M-001</span>
-            <strong id="allocProblemTitle" style="color:#F8FAFC;font-size:0.95rem;">AI Resume Analyzer & Job Recommendation System</strong>
+            <strong id="allocProblemTitle" style="color:#F8FAFC;font-size:0.95rem;">Problem Title</strong>
           </div>
-          <span id="allocProblemDomain" style="font-size:0.75rem;padding:0.2rem 0.6rem;border-radius:999px;background:rgba(59,130,246,0.15);color:#60A5FA;font-weight:600;">AI & ML</span>
+          <span id="allocProblemDomain" style="font-size:0.75rem;padding:0.2rem 0.6rem;border-radius:999px;background:rgba(59,130,246,0.15);color:#60A5FA;font-weight:600;">Domain</span>
         </div>
       </div>
 
-      <!-- Allocation Warning Banner (if problem pool exhausted for college) -->
       <div id="allocationWarningBox" style="display:none; padding: 1rem 1.25rem; background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.3); border-radius: 12px; margin-bottom: 1.5rem; color: #F87171; font-size: 0.875rem;">
         <div style="display:flex;align-items:center;gap:0.65rem;">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -171,9 +360,7 @@
         </div>
       </div>
 
-      <!-- Internship Configuration & Creation Form -->
       <div id="createSection" style="border-top: 1px solid var(--border-subtle); padding-top: 1.5rem; margin-top: 0.5rem;">
-        <!-- Submit Form -->
         <form id="createEmployeeForm" method="POST" action="{{ url_for('admin.create_employee') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" id="hiddenApplicationNo" name="application_no" value="">
@@ -181,12 +368,61 @@
 
           <button type="submit" id="btnSubmitCreate" class="btn btn-primary" style="width:100%;justify-content:center;padding:0.85rem;font-size:0.95rem;font-weight:700;display:flex;align-items:center;gap:0.6rem;">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
-            CONFIRM & CREATE EMPLOYEE
+            CONFIRM &amp; CREATE EMPLOYEE
           </button>
           <p style="text-align:center;font-size:0.78rem;color:var(--text-muted);margin-top:0.75rem;">
             Atomically creates employee account, allocates the unique Problem ID, and generates the weekly milestone roadmap.
           </p>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ISSUE CREDENTIALS CONFIRMATION MODAL ──────────────────────────────── -->
+  <div id="issueConfirmModalBackdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78); backdrop-filter: blur(4px); z-index: 9999; align-items: center; justify-content: center; padding: 1.5rem;">
+    <div style="background: #111827; border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 16px; max-width: 500px; width: 100%; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85); overflow: hidden; padding: 1.85rem;">
+      <div style="display: flex; align-items: center; gap: 0.85rem; margin-bottom: 1.15rem;">
+        <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(59, 130, 246, 0.35); display: flex; align-items: center; justify-content: center; color: #60A5FA; flex-shrink: 0;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+        </div>
+        <div>
+          <h2 style="font-size: 1.15rem; font-weight: 800; color: #F9FAFB; margin: 0;">Confirm Credential Issuance</h2>
+          <div style="font-size: 0.78rem; color: #9CA3AF;">Revalidates offer &amp; sends single-use activation email</div>
+        </div>
+      </div>
+
+      <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 1rem; margin-bottom: 1.15rem; font-size: 0.86rem;">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Application ID:</span>
+          <strong id="modalCandidateId" class="mono" style="color: #60A5FA;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Candidate Name:</span>
+          <strong id="modalCandidateName" style="color: #F9FAFB;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Registered Email:</span>
+          <strong id="modalCandidateEmail" style="color: #34D399;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Department:</span>
+          <strong id="modalCandidateDepartment" style="color: #E5E7EB;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between;">
+          <span style="color: #9CA3AF;">Role / Duration:</span>
+          <strong id="modalCandidateRole" style="color: #E5E7EB;">—</strong>
+        </div>
+      </div>
+
+      <p style="font-size: 0.82rem; color: #9CA3AF; line-height: 1.5; margin: 0 0 1.4rem;">
+        This will revalidate the candidate's offer letter status against the Assessment Site, create one Internship Portal account (if not already registered), and send a single-use password activation link to their registered email address.
+      </p>
+
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button type="button" onclick="closeIssueModal()" class="btn btn-secondary" style="padding: 0.6rem 1.25rem;">Cancel</button>
+        <button type="button" id="confirmIssueBtn" onclick="executeIssueCredentials()" class="btn btn-primary" style="padding: 0.6rem 1.35rem; font-weight: 700;">
+          Confirm &amp; Issue Credentials
+        </button>
       </div>
     </div>
   </div>
@@ -197,26 +433,303 @@
 
 {% block extra_js %}
 <script>
+  function getCsrfToken() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute('content') : '';
+  }
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, function(m) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+    });
+  }
+
+  // ─── Assessment Site Candidate Table Logic ───────────────────────────────────
+  let currentAssessmentPage = 1;
+  let totalAssessmentPages = 1;
+  let pendingIssueCandidate = null;
+  let cachedCandidates = [];
+
+  async function loadAssessmentCandidates(page) {
+    const tbody = document.getElementById('assessmentCandidatesTbody');
+    const errBox = document.getElementById('assessmentErrorBox');
+    const refreshBtn = document.getElementById('refreshCandidatesBtn');
+    const refreshText = document.getElementById('refreshBtnText');
+    if (!tbody) return;
+
+    currentAssessmentPage = page || 1;
+    const search = (document.getElementById('assessmentSearchInput')?.value || '').trim();
+    const offerStatus = document.getElementById('offerStatusFilter')?.value || '';
+    const accountStatus = document.getElementById('accountStatusFilter')?.value || '';
+
+    errBox.style.display = 'none';
+    if (refreshBtn) refreshBtn.disabled = true;
+    if (refreshText) refreshText.textContent = 'Refreshing...';
+
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="11" style="padding: 2.5rem 1rem; text-align: center; color: var(--text-muted);">
+          Loading verified offer-issued candidates from Assessment Site...
+        </td>
+      </tr>
+    `;
+
+    try {
+      const qs = new URLSearchParams({
+        page: String(currentAssessmentPage),
+        per_page: '15',
+        search: search,
+        offer_status: offerStatus,
+        account_status: accountStatus,
+      });
+
+      const res = await fetch(`/admin/api/assessment-candidates?${qs.toString()}`, {
+        headers: { 'Accept': 'application/json' }
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        document.getElementById('assessmentErrorText').textContent = data.error || 'Assessment Site API is currently unavailable.';
+        errBox.style.display = 'block';
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="11" style="padding: 2.25rem 1rem; text-align: center; color: var(--text-muted);">
+              No Assessment Site candidates loaded. You can retry or use the manual Application ID lookup below.
+            </td>
+          </tr>
+        `;
+        updatePaginationUI({ page: 1, pages: 1, total: 0 });
+      } else {
+        cachedCandidates = data.candidates || [];
+        renderAssessmentCandidatesTable(cachedCandidates);
+        updatePaginationUI(data.pagination || { page: 1, pages: 1, total: cachedCandidates.length });
+      }
+    } catch (e) {
+      document.getElementById('assessmentErrorText').textContent = 'Network error communicating with portal server.';
+      errBox.style.display = 'block';
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="11" style="padding: 2.25rem 1rem; text-align: center; color: var(--text-muted);">
+            Unable to load candidates.
+          </td>
+        </tr>
+      `;
+    }
+
+    if (refreshBtn) refreshBtn.disabled = false;
+    if (refreshText) refreshText.textContent = 'Refresh Candidates';
+  }
+
+  function renderAccountBadge(cand) {
+    const accLabel = cand.account_created ? 'Created' : (cand.account_status || 'Pending');
+    const bg = cand.account_created ? 'rgba(59,130,246,0.16)' : 'rgba(245,158,11,0.15)';
+    const color = cand.account_created ? '#60A5FA' : '#FBBF24';
+    const userBadge = cand.login_user_id ? `<div class="mono" style="font-size:0.72rem;color:#34D399;font-weight:700;margin-top:0.2rem;">${escapeHtml(cand.login_user_id)}</div>` : '';
+    const empBadge = cand.employee_id ? `<div class="mono" style="font-size:0.7rem;color:#60A5FA;margin-top:0.1rem;">${escapeHtml(cand.employee_id)}</div>` : '';
+    return `
+      <span style="display:inline-block;font-size:0.72rem;font-weight:700;padding:0.18rem 0.55rem;border-radius:999px;background:${bg};color:${color};">${escapeHtml(accLabel)}</span>
+      ${userBadge}
+      ${empBadge}
+    `;
+  }
+
+  function renderEmailBadge(cand) {
+    const emailLabel = cand.email_status_display || (
+      cand.email_delivery_status === 'DELIVERED' ? 'Delivered' :
+      (cand.email_delivery_status === 'ACCEPTED' ? 'Accepted by Provider' :
+      (cand.email_delivery_status === 'SENT' ? 'Sent' :
+      (cand.email_delivery_status === 'FAILED' ? 'Failed' : 'Pending')))
+    );
+    let bg = 'rgba(245,158,11,0.15)', color = '#FBBF24';
+    if (emailLabel === 'Delivered' || emailLabel === 'Sent' || emailLabel === 'Accepted by Provider') {
+      bg = 'rgba(16,185,129,0.16)'; color = '#34D399';
+    } else if (emailLabel === 'Failed') {
+      bg = 'rgba(239,68,68,0.16)'; color = '#F87171';
+    }
+    const errTip = cand.error_details ? `<div style="font-size:0.68rem;color:#FCA5A5;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:0.15rem;" title="${escapeHtml(cand.error_details)}">${escapeHtml(cand.error_details)}</div>` : '';
+    return `
+      <span style="display:inline-block;font-size:0.72rem;font-weight:700;padding:0.18rem 0.55rem;border-radius:999px;background:${bg};color:${color};">${escapeHtml(emailLabel)}</span>
+      ${errTip}
+    `;
+  }
+
+  function renderAssessmentCandidatesTable(candidates) {
+    const tbody = document.getElementById('assessmentCandidatesTbody');
+    if (!candidates.length) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="11" style="padding: 2.75rem 1rem; text-align: center; color: var(--text-muted);">
+            No offer-issued Assessment Site candidates match your current search or filter criteria.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = candidates.map((c, idx) => {
+      let actionHtml = '';
+      if (!c.account_created) {
+        actionHtml = `
+          <button type="button" onclick="openIssueModal(${idx})" class="btn btn-primary btn-sm" style="font-size: 0.76rem; font-weight: 700; padding: 0.4rem 0.85rem;">
+            Issue Credentials
+          </button>
+        `;
+      } else if (c.can_retry_email) {
+        actionHtml = `
+          <div style="display: flex; justify-content: flex-end; gap: 0.4rem;">
+            <button type="button" onclick="retryCandidateEmail('${escapeHtml(c.candidate_id)}', this)" class="btn btn-secondary btn-sm" style="font-size: 0.75rem; color: #FBBF24; border-color: rgba(245,158,11,0.35);">
+              Retry Email
+            </button>
+            ${c.student_id ? `<a href="/admin/employees/${c.student_id}" class="btn btn-secondary btn-sm" style="font-size: 0.75rem;">View</a>` : ''}
+          </div>
+        `;
+      } else {
+        actionHtml = c.student_id
+          ? `<a href="/admin/employees/${c.student_id}" class="btn btn-secondary btn-sm" style="font-size: 0.75rem;">View Profile →</a>`
+          : `<span style="font-size: 0.76rem; color: var(--text-muted);">Issued</span>`;
+      }
+
+      return `
+        <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+          <td style="padding: 0.9rem 1rem; white-space: nowrap;">
+            <span class="mono" style="font-size: 0.78rem; font-weight: 700; color: #60A5FA; background: rgba(59,130,246,0.12); padding: 0.2rem 0.55rem; border-radius: 6px;">${escapeHtml(c.application_id || c.candidate_id)}</span>
+          </td>
+          <td style="padding: 0.9rem 1rem; font-weight: 600; color: var(--text-primary);">${escapeHtml(c.candidate_name)}</td>
+          <td style="padding: 0.9rem 1rem; color: var(--text-muted);">${escapeHtml(c.email || 'Missing')}</td>
+          <td style="padding: 0.9rem 1rem; color: var(--text-muted); white-space: nowrap;">${escapeHtml(c.mobile || '—')}</td>
+          <td style="padding: 0.9rem 1rem; color: var(--text-primary);">${escapeHtml(c.department || '—')}</td>
+          <td style="padding: 0.9rem 1rem; color: var(--text-primary);">${escapeHtml(c.offered_role || 'Intern')}</td>
+          <td style="padding: 0.9rem 1rem; white-space: nowrap; font-weight: 600; color: #A78BFA;">${escapeHtml(c.duration || '1 Month')}</td>
+          <td style="padding: 0.9rem 1rem; white-space: nowrap;">
+            <span style="font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.55rem; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.3);">
+              ${escapeHtml(c.offer_status_display || 'Issued')}
+            </span>
+          </td>
+          <td style="padding: 0.9rem 1rem; white-space: nowrap;">${renderAccountBadge(c)}</td>
+          <td style="padding: 0.9rem 1rem; white-space: nowrap;">${renderEmailBadge(c)}</td>
+          <td style="padding: 0.9rem 1rem; text-align: right; white-space: nowrap;">${actionHtml}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function updatePaginationUI(pg) {
+    currentAssessmentPage = pg.page || 1;
+    totalAssessmentPages = pg.pages || 1;
+    const total = pg.total ?? 0;
+
+    document.getElementById('assessmentPaginationInfo').textContent = `Showing ${cachedCandidates.length} of ${total} offer-issued candidate(s)`;
+    document.getElementById('pageIndicator').textContent = `Page ${currentAssessmentPage} of ${totalAssessmentPages}`;
+    document.getElementById('prevPageBtn').disabled = currentAssessmentPage <= 1;
+    document.getElementById('nextPageBtn').disabled = currentAssessmentPage >= totalAssessmentPages;
+  }
+
+  function changeAssessmentPage(delta) {
+    const next = currentAssessmentPage + delta;
+    if (next >= 1 && next <= totalAssessmentPages) {
+      loadAssessmentCandidates(next);
+    }
+  }
+
+  function openIssueModal(index) {
+    const cand = cachedCandidates[index];
+    if (!cand) return;
+    pendingIssueCandidate = cand;
+
+    document.getElementById('modalCandidateId').textContent = cand.application_id || cand.candidate_id;
+    document.getElementById('modalCandidateName').textContent = cand.candidate_name;
+    document.getElementById('modalCandidateEmail').textContent = cand.email || 'Not Provided';
+    document.getElementById('modalCandidateDepartment').textContent = cand.department || 'General';
+    document.getElementById('modalCandidateRole').textContent = `${cand.offered_role || 'Intern'} (${cand.duration || '1 Month'})`;
+
+    const btn = document.getElementById('confirmIssueBtn');
+    btn.disabled = false;
+    btn.textContent = 'Confirm & Issue Credentials';
+    document.getElementById('issueConfirmModalBackdrop').style.display = 'flex';
+  }
+
+  function closeIssueModal() {
+    document.getElementById('issueConfirmModalBackdrop').style.display = 'none';
+    pendingIssueCandidate = null;
+  }
+
+  function showActionBanner(isSuccess, msg) {
+    const banner = document.getElementById('assessmentActionBanner');
+    banner.style.display = 'block';
+    banner.style.background = isSuccess ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)';
+    banner.style.border = isSuccess ? '1px solid rgba(16,185,129,0.35)' : '1px solid rgba(239,68,68,0.35)';
+    banner.style.color = isSuccess ? '#34D399' : '#FCA5A5';
+    banner.textContent = msg;
+  }
+
+  async function executeIssueCredentials() {
+    if (!pendingIssueCandidate) return;
+    const cand = pendingIssueCandidate;
+    const btn = document.getElementById('confirmIssueBtn');
+    btn.disabled = true;
+    btn.textContent = 'Issuing Credentials...';
+
+    try {
+      const res = await fetch(`/admin/api/assessment-candidates/${encodeURIComponent(cand.candidate_id)}/issue-credentials`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken(),
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      closeIssueModal();
+      if (data.success) {
+        showActionBanner(true, data.message || 'Credentials issued successfully.');
+      } else {
+        showActionBanner(false, data.error || 'Failed to issue credentials.');
+      }
+      await loadAssessmentCandidates(currentAssessmentPage);
+    } catch (e) {
+      closeIssueModal();
+      showActionBanner(false, 'Network error while issuing credentials.');
+    }
+  }
+
+  async function retryCandidateEmail(candidateId, btnEl) {
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = 'Retrying...';
+    }
+    try {
+      const res = await fetch(`/admin/api/assessment-candidates/${encodeURIComponent(candidateId)}/retry-email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken(),
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (data.success) {
+        showActionBanner(true, data.message || 'Onboarding email resent successfully.');
+      } else {
+        showActionBanner(false, data.error || 'Email retry failed.');
+      }
+      await loadAssessmentCandidates(currentAssessmentPage);
+    } catch (e) {
+      showActionBanner(false, 'Network error retrying onboarding email.');
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = 'Retry Email';
+      }
+    }
+  }
+
+  // ─── Existing Manual Application ID Lookup Logic (Fallback) ───────────────────
   let selectedPlan = '1_MONTH_PROJECT';
 
   function selectPlan(val) {
     selectedPlan = val;
     document.getElementById('hiddenDurationPlan').value = val;
-
-    const p1 = document.getElementById('plan1m');
-    const p3 = document.getElementById('plan3m');
-
-    if (val === '1_MONTH_PROJECT') {
-      p1.style.borderColor = 'rgba(59,130,246,0.5)';
-      p1.style.background = 'rgba(59,130,246,0.08)';
-      p3.style.borderColor = 'rgba(255,255,255,0.06)';
-      p3.style.background = 'transparent';
-    } else {
-      p3.style.borderColor = 'rgba(59,130,246,0.5)';
-      p3.style.background = 'rgba(59,130,246,0.08)';
-      p1.style.borderColor = 'rgba(255,255,255,0.06)';
-      p1.style.background = 'transparent';
-    }
   }
 
   async function fetchApplicationDetails() {
@@ -257,8 +770,6 @@
 
   function showCandidateCard(data) {
     document.getElementById('hiddenApplicationNo').value = data.application_no;
-
-    // Set duration plan
     if (data.duration_plan) {
       selectPlan(data.duration_plan);
     }
@@ -272,8 +783,8 @@
       { label: 'Course', value: data.course || data.department_name },
       { label: 'Internship', value: data.applied_role || 'Web Development' },
       { label: 'Duration', value: data.duration || '1 Month' },
-      { label: 'Application Status', value: data.status || 'Approved', color: '#60A5FA', isBadge: true },
-      { label: 'Payment Status', value: data.payment_status || 'Paid', color: '#34D399', isBadge: true }
+      { label: 'Application Status', value: data.status || 'Approved', color: '#60A5FA' },
+      { label: 'Payment Status', value: data.payment_status || 'Paid', color: '#34D399' }
     ];
 
     const employeeFields = [
@@ -281,19 +792,17 @@
       { label: 'Username', value: data.username || data.candidate_email || 'john@example.com', color: '#E2E8F0' }
     ];
 
-    const appGrid = document.getElementById('applicantGrid');
-    appGrid.innerHTML = applicantFields.map(f => `
+    document.getElementById('applicantGrid').innerHTML = applicantFields.map(f => `
       <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:10px;padding:0.75rem 0.85rem;">
-        <div style="font-size:0.72rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.25rem;">${f.label}</div>
-        <div style="font-size:0.875rem;font-weight:700;color:${f.color || 'var(--text-primary)'};${f.isMono ? 'font-family:var(--font-mono);' : ''}">${f.value || '—'}</div>
+        <div style="font-size:0.72rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.25rem;">${escapeHtml(f.label)}</div>
+        <div style="font-size:0.875rem;font-weight:700;color:${f.color || 'var(--text-primary)'};${f.isMono ? 'font-family:var(--font-mono);' : ''}">${escapeHtml(f.value || '—')}</div>
       </div>
     `).join('');
 
-    const empGrid = document.getElementById('employeeGrid');
-    empGrid.innerHTML = employeeFields.map(f => `
+    document.getElementById('employeeGrid').innerHTML = employeeFields.map(f => `
       <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:10px;padding:0.75rem 0.85rem;">
-        <div style="font-size:0.72rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.25rem;">${f.label}</div>
-        <div style="font-size:0.875rem;font-weight:700;color:${f.color || 'var(--text-primary)'};${f.isMono ? 'font-family:var(--font-mono);' : ''}">${f.value || '—'}</div>
+        <div style="font-size:0.72rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.25rem;">${escapeHtml(f.label)}</div>
+        <div style="font-size:0.875rem;font-weight:700;color:${f.color || 'var(--text-primary)'};${f.isMono ? 'font-family:var(--font-mono);' : ''}">${escapeHtml(f.value || '—')}</div>
       </div>
     `).join('');
 
@@ -302,12 +811,7 @@
 
     if (data.already_exists) {
       document.getElementById('alreadyExistsMsg').textContent = `Employee already exists. Employee ID: ${data.employee_id || 'Assigned'}`;
-      if (data.student_id) {
-        document.getElementById('viewEmployeeLink').href = `/admin/employees/${data.student_id}`;
-        document.getElementById('viewEmployeeLink').style.display = 'inline-block';
-      } else {
-        document.getElementById('viewEmployeeLink').href = `/admin/employees`;
-      }
+      document.getElementById('viewEmployeeLink').href = data.student_id ? `/admin/employees/${data.student_id}` : `/admin/employees`;
       alreadyBanner.style.display = 'block';
       createSec.style.display = 'none';
       document.getElementById('allocatedProblemPreviewBox').style.display = 'none';
@@ -342,13 +846,23 @@
     document.getElementById('candidateCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  // Allow pressing Enter on the input to trigger fetch
   document.addEventListener('DOMContentLoaded', () => {
     const inp = document.getElementById('applicationIdInput');
     if (inp) {
       inp.addEventListener('keydown', e => {
         if (e.key === 'Enter') fetchApplicationDetails();
       });
+    }
+
+    const searchInp = document.getElementById('assessmentSearchInput');
+    if (searchInp) {
+      searchInp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') loadAssessmentCandidates(1);
+      });
+    }
+
+    if (document.getElementById('assessmentCandidatesTbody')) {
+      loadAssessmentCandidates(1);
     }
   });
 </script>

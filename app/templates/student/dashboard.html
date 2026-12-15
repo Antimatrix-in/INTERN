@@ -51,6 +51,90 @@
     </div>
   </div>
 
+  <!-- Post-Internship Completion & Payment Banner (Visible ONLY after Admin Approval) -->
+  {% if is_paid %}
+  <div class="card" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(6, 182, 212, 0.08)); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: var(--radius-sm, 8px); padding: 1.5rem; margin-bottom: 1.5rem;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+      <div style="flex: 1; min-width: 280px;">
+        <div style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(16, 185, 129, 0.2); color: #10B981; font-size: 0.75rem; font-weight: 800; padding: 0.2rem 0.65rem; border-radius: 999px; text-transform: uppercase; margin-bottom: 0.5rem;">
+          <span>✓</span> Internship Successfully Completed
+        </div>
+        <h2 style="font-size: 1.3rem; font-weight: 800; color: var(--text-main); margin: 0 0 0.4rem;">
+          🎉 Payment Verified — Official Credentials Unlocked!
+        </h2>
+        <p style="font-size: 0.885rem; color: var(--text-muted); margin: 0 0 0.5rem; line-height: 1.5;">
+          Your completion fee payment of ₹{{ "%.0f"|format(fee) }} has been independently verified. Your tamper-proof, QR-verifiable certificate and credentials are ready for download.
+        </p>
+        <div class="mono" style="font-size: 0.8rem; color: var(--text-body); background: rgba(0,0,0,0.2); padding: 0.35rem 0.75rem; border-radius: 4px; display: inline-block;">
+          Transaction Ref: <strong>{{ latest_payment.cf_payment_id or latest_payment.transaction_id or 'CF-VERIFIED' }}</strong> • Order: {{ latest_payment.cashfree_order_id if latest_payment else '' }}
+        </div>
+      </div>
+      <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 0.5rem;">
+        <a href="{{ url_for('student.download_document', doc_type='certificate') }}" class="btn btn-primary" style="font-weight: 700; padding: 0.55rem 1.25rem; font-size: 0.875rem; display: inline-flex; align-items: center; gap: 0.4rem;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download Certificate
+        </a>
+        {% if internship and internship.plan and internship.plan.duration_months >= 3 %}
+        <a href="{{ url_for('student.download_document', doc_type='experience_letter') }}" class="btn btn-secondary" style="font-weight: 700; padding: 0.55rem 1.25rem; font-size: 0.875rem; display: inline-flex; align-items: center; gap: 0.4rem;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          Download Experience Letter
+        </a>
+        {% endif %}
+        <a href="{{ url_for('student.documents') }}" class="btn btn-outline-primary" style="font-size: 0.85rem; padding: 0.55rem 1rem;">
+          All Documents →
+        </a>
+      </div>
+    </div>
+  </div>
+  {% elif is_eligible %}
+    {% if payment_status == 'PAYMENT_FAILED' or payment_status == 'PAYMENT_CANCELLED' %}
+    <div class="card" style="background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(245, 158, 11, 0.08)); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: var(--radius-sm, 8px); padding: 1.5rem; margin-bottom: 1.5rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
+        <div style="flex: 1; min-width: 280px;">
+          <div style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(239, 68, 68, 0.2); color: #EF4444; font-size: 0.75rem; font-weight: 800; padding: 0.2rem 0.65rem; border-radius: 999px; text-transform: uppercase; margin-bottom: 0.5rem;">
+            <span>✕</span> Payment Unsuccessful
+          </div>
+          <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main); margin: 0 0 0.35rem;">
+            Internship Completed — Payment Retry Required
+          </h2>
+          <p style="font-size: 0.875rem; color: var(--text-muted); margin: 0; line-height: 1.5;">
+            Your previous payment attempt was cancelled or unsuccessful. Completion fee: <strong>₹{{ "%.0f"|format(fee) }}</strong>. Please retry to unlock your verified certificates.
+          </p>
+        </div>
+        <div>
+          <a href="{{ url_for('student.claim_certificate') }}" class="btn btn-primary" style="font-weight: 700; padding: 0.6rem 1.5rem; font-size: 0.885rem; background: #EF4444; border-color: #EF4444;">
+            Retry Payment / Claim Certificate (₹{{ "%.0f"|format(fee) }}) →
+          </a>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <div class="card" style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(16, 185, 129, 0.08)); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: var(--radius-sm, 8px); padding: 1.5rem; margin-bottom: 1.5rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
+        <div style="flex: 1; min-width: 280px;">
+          <div style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(16, 185, 129, 0.2); color: #10B981; font-size: 0.75rem; font-weight: 800; padding: 0.2rem 0.65rem; border-radius: 999px; text-transform: uppercase; margin-bottom: 0.5rem;">
+            <span>✓</span> Internship Successfully Completed & Approved
+          </div>
+          <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main); margin: 0 0 0.35rem;">
+            Congratulations! Your Internship is Approved
+          </h2>
+          <p style="font-size: 0.875rem; color: var(--text-muted); margin: 0; line-height: 1.5;">
+            All project milestones have been reviewed and approved. Pay the one-time completion credential fee of <strong>₹{{ "%.0f"|format(fee) }}</strong> to unlock your verified certificates.
+          </p>
+          <div style="margin-top: 0.5rem; font-size: 0.825rem; color: #F59E0B; font-weight: 600;">
+            Status: Payment Pending • Fee: ₹{{ "%.0f"|format(fee) }}
+          </div>
+        </div>
+        <div>
+          <a href="{{ url_for('student.claim_certificate') }}" class="btn btn-primary" style="font-weight: 700; padding: 0.65rem 1.75rem; font-size: 0.925rem; display: inline-flex; align-items: center; gap: 0.5rem; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);">
+            Claim Certificate (Pay Now ₹{{ "%.0f"|format(fee) }}) →
+          </a>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  {% endif %}
+
   <!-- 2. Four Analytics Cards -->
   <div class="analytics-grid">
     <!-- Card 1: CURRENT WEEK -->

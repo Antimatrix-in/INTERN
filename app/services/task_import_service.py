@@ -64,6 +64,51 @@ class TaskImportService:
         if not isinstance(data, dict):
             return False, "Invalid JSON root structure. Expected a JSON object.", None, None
 
+        # 1b. Delegate Canonical v1.0 Schema (single or multi-project batch JSON templates)
+        from app.services.project_json_service import ProjectJsonService
+        if ProjectJsonService.is_canonical_v1_payload(data):
+            v1_res = ProjectJsonService.validate_v1_payload(
+                raw_content=json_content if isinstance(json_content, str) else json.dumps(data),
+                selected_duration=selected_duration,
+                filename=filename,
+            )
+            first_proj = v1_res['projects'][0] if v1_res.get('projects') else {}
+            preview_data = {
+                'is_batch': True,
+                'schema_version': v1_res['schema_version'],
+                'filename': v1_res['filename'],
+                'total_projects': v1_res['total_projects'],
+                'valid_count': v1_res['valid_count'],
+                'duplicate_count': v1_res['duplicate_count'],
+                'invalid_count': v1_res['invalid_count'],
+                'total_milestones': v1_res['total_milestones'],
+                'total_tasks': v1_res['total_tasks'],
+                'projects': v1_res['projects'],
+                'errors': v1_res['errors'],
+                'warnings': v1_res['warnings'],
+                # Single-project UI/test backwards compatibility aliases
+                'problem_id': first_proj.get('project_code', ''),
+                'project_title': first_proj.get('title', ''),
+                'domain': first_proj.get('domain', ''),
+                'duration_label': first_proj.get('duration_label', ''),
+                'duration_months': first_proj.get('duration_months', 1),
+                'level': first_proj.get('difficulty', 'Intermediate'),
+                'total_weeks': first_proj.get('total_weeks', 0),
+                'is_duplicate': v1_res['duplicate_count'] > 0,
+                'existing_project_code': first_proj.get('existing_project_code'),
+                'weeks': first_proj.get('weeks', []),
+            }
+            if not v1_res['valid']:
+                err_msg = '; '.join(v1_res['errors']) if v1_res['errors'] else 'Schema validation failed.'
+                return False, err_msg, preview_data, None
+            parsed_payload = {
+                'is_v1_batch': True,
+                'v1_validation': v1_res,
+                'is_duplicate': v1_res['duplicate_count'] > 0,
+                'existing_project_code': first_proj.get('existing_project_code'),
+            }
+            return True, None, preview_data, parsed_payload
+
         # 2. Check root 'internship' object or use root object
         internship = data.get("internship")
         if not internship or not isinstance(internship, dict):
@@ -493,13 +538,30 @@ class TaskImportService:
         return True, None, preview_data, parsed_payload
 
     @staticmethod
-    def commit_import(parsed_payload, admin_user=None, overwrite=False):
+    def commit_import(parsed_payload, admin_user=None, overwrite=False, duplicate_mode=None):
         """
-        Atomically commit the parsed project, weeks, tasks, and audit history to the database.
+        Atomically commit the parsed project(s), weeks, tasks, and audit history to the database.
         Guarantees that either all records are written or a rollback occurs.
         """
         if not parsed_payload:
             raise ValueError("No task plan data provided for import.")
+
+        if parsed_payload.get("is_v1_batch"):
+            from app.services.project_json_service import ProjectJsonService
+            mode = duplicate_mode or ("update" if overwrite else "fail")
+            batch_res = ProjectJsonService.commit_batch_import(
+                validation_result=parsed_payload["v1_validation"],
+                admin_user=admin_user,
+                duplicate_mode=mode,
+            )
+            if batch_res.get("cancelled"):
+                return None, "CANCELLED"
+            affected = (batch_res.get("imported") or []) + (batch_res.get("updated") or [])
+            primary = affected[0] if affected else None
+            action_label = "BATCH_IMPORTED" if len(affected) > 1 else (
+                "UPDATED" if batch_res.get("updated") else ("SKIPPED" if batch_res.get("skipped") else "IMPORTED")
+            )
+            return primary, action_label
 
         problem_id = parsed_payload["problem_id"]
         project_title = parsed_payload["project_title"]

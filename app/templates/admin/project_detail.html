@@ -1,0 +1,146 @@
+{% extends 'admin/base_admin.html' %}
+
+{% block title %}{{ project.project_code }} — {{ project.title }} — ANTI MATRIX{% endblock %}
+
+{% block content %}
+<div style="padding: 1.75rem 2rem; max-width: 1150px;">
+
+  <div style="margin-bottom: 1.5rem;">
+    <a href="{{ url_for('admin.projects_list') }}" style="color: var(--text-muted); text-decoration: none; font-size: 0.84rem;">← Back to Project Database</a>
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-top: 0.65rem;">
+      <div>
+        <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem;">
+          <span class="mono" style="background: rgba(59,130,246,0.12); color: #3B82F6; padding: 0.25rem 0.6rem; border-radius: 6px; font-weight: 700;">{{ project.project_code }}</span>
+          <span class="badge {% if project.is_archived %}badge-warning{% elif project.is_active %}badge-success{% else %}badge-danger{% endif %}">{{ project.status }}</span>
+          <span class="badge badge-neutral">{{ project.duration_months }} Month ({{ project.duration_weeks }} Weeks)</span>
+          <span class="badge badge-neutral">{{ project.difficulty }}</span>
+          <span class="badge badge-neutral">v{{ project.version or 1 }}</span>
+        </div>
+        <h1 style="margin: 0 0 0.25rem; font-size: 1.55rem; font-weight: 800; color: var(--text-main);">{{ project.title }}</h1>
+        <p style="margin: 0; color: var(--text-muted); font-size: 0.85rem;">Domain: <strong>{{ project.domain }}</strong></p>
+      </div>
+      <div style="display: flex; gap: 0.6rem;">
+        <a href="{{ url_for('admin.edit_project', project_id=project.id) }}" class="btn btn-primary btn-sm">Edit Project</a>
+        <a href="{{ url_for('admin.assign_tasks', duration=project.duration_months) }}" class="btn btn-secondary btn-sm">Assign Project</a>
+        <form method="post" action="{{ url_for('admin.archive_project', project_id=project.id) }}" style="display: inline;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-secondary btn-sm">{% if project.is_archived %}Restore{% else %}Archive Project{% endif %}</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Overview Metadata -->
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+    <div class="card" style="padding: 1.25rem;">
+      <h3 style="margin: 0 0 0.5rem; font-size: 0.9rem; color: var(--brand-primary);">Project Description</h3>
+      <p style="margin: 0 0 1rem; font-size: 0.85rem; color: var(--text-main); line-height: 1.5;">{{ project.description or '—' }}</p>
+      <h3 style="margin: 0 0 0.5rem; font-size: 0.9rem; color: var(--brand-primary);">Problem Statement</h3>
+      <p style="margin: 0; font-size: 0.85rem; color: var(--text-main); line-height: 1.5;">{{ project.problem_statement or '—' }}</p>
+    </div>
+
+    <div class="card" style="padding: 1.25rem;">
+      <h3 style="margin: 0 0 0.5rem; font-size: 0.9rem; color: var(--brand-primary);">Objectives &amp; Deliverables</h3>
+      <div style="font-size: 0.82rem; margin-bottom: 0.75rem;">
+        <strong>Objectives:</strong>
+        <ul style="margin: 0.25rem 0 0; padding-left: 1.2rem;">
+          {% for o in project.objectives %}<li>{{ o }}</li>{% else %}<li>Not specified</li>{% endfor %}
+        </ul>
+      </div>
+      <div style="font-size: 0.82rem;">
+        <strong>Expected Deliverables:</strong>
+        <ul style="margin: 0.25rem 0 0; padding-left: 1.2rem;">
+          {% for d in project.expected_deliverables %}<li>{{ d }}</li>{% else %}<li>{{ project.expected_outcome or 'Not specified' }}</li>{% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" style="padding: 1.25rem;">
+      <h3 style="margin: 0 0 0.5rem; font-size: 0.9rem; color: var(--brand-primary);">Tech Stack, Prerequisites &amp; Evaluation</h3>
+      <div style="font-size: 0.82rem; margin-bottom: 0.75rem;">
+        <strong>Technology Stack:</strong> {{ project.tech_stack|join(', ') if project.tech_stack else '—' }}
+      </div>
+      <div style="font-size: 0.82rem; margin-bottom: 0.75rem;">
+        <strong>Prerequisites:</strong> {{ project.prerequisites|join(', ') if project.prerequisites else '—' }}
+      </div>
+      <div style="font-size: 0.82rem;">
+        <strong>Evaluation Criteria:</strong>
+        {% if project.evaluation %}
+          {{ project.evaluation }}
+        {% else %}
+          Weekly milestone submission &amp; mentor approval
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Milestones & Tasks -->
+  <div class="card" style="padding: 1.25rem; margin-bottom: 1.5rem;">
+    <h2 style="margin: 0 0 1rem; font-size: 1.05rem;">Milestones &amp; Tasks ({{ weeks|length }})</h2>
+    <div style="display: grid; gap: 0.85rem;">
+      {% for w in weeks %}
+      <div style="border: 1px solid var(--border-subtle); border-radius: 10px; padding: 1rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+          <div>
+            <span class="mono" style="font-weight: 700; color: #3B82F6;">Week {{ w.week_number }}</span>
+            <strong style="margin-left: 0.5rem;">{{ w.title }}</strong>
+          </div>
+          {% if w.weight %}<span class="badge badge-neutral">Weight: {{ w.weight }}%</span>{% endif %}
+        </div>
+        <p style="margin: 0 0 0.5rem; font-size: 0.82rem; color: var(--text-muted);">{{ w.description or w.objective or '' }}</p>
+        <ul style="margin: 0; padding-left: 1.25rem; font-size: 0.8rem;">
+          {% for t in w.tasks.all() %}
+          <li>
+            {% if t.task_code %}<span class="mono" style="color: #10B981;">[{{ t.task_code }}]</span>{% endif %}
+            <strong>{{ t.title }}</strong>
+            {% if t.estimated_hours %}<span style="color: var(--text-muted);">({{ t.estimated_hours }}h)</span>{% endif %}
+          </li>
+          {% else %}
+          <li style="color: var(--text-muted);">No tasks listed.</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Assigned Employees & Complete Allocation History -->
+  <div class="card" style="padding: 1.25rem;">
+    <h2 style="margin: 0 0 1rem; font-size: 1.05rem;">Assigned Employees &amp; Allocation History ({{ allocation_history|length }})</h2>
+    <div style="overflow-x: auto;">
+      <table style="width: 100%; border-collapse: collapse; font-size: 0.82rem;">
+        <thead>
+          <tr style="border-bottom: 1px solid var(--border-subtle);">
+            <th style="padding: 0.6rem; text-align: left;">Employee</th>
+            <th style="padding: 0.6rem; text-align: left;">Employee ID</th>
+            <th style="padding: 0.6rem; text-align: left;">Assigned Date</th>
+            <th style="padding: 0.6rem; text-align: left;">Version</th>
+            <th style="padding: 0.6rem; text-align: left;">Status</th>
+            <th style="padding: 0.6rem; text-align: left;">Progress</th>
+            <th style="padding: 0.6rem; text-align: left;">Notes / Reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in allocation_history %}
+          {% set stu = a.internship.student if a.internship else None %}
+          <tr style="border-bottom: 1px solid var(--border-subtle);">
+            <td style="padding: 0.6rem;">
+              {% if stu %}<a href="{{ url_for('admin.employee_detail', student_id=stu.id) }}">{{ stu.user.full_name }}</a>{% else %}—{% endif %}
+            </td>
+            <td style="padding: 0.6rem;" class="mono">{{ stu.student_uid if stu else '—' }}</td>
+            <td style="padding: 0.6rem;">{{ a.assigned_at.strftime('%d %b %Y') if a.assigned_at else '—' }}</td>
+            <td style="padding: 0.6rem;">v{{ a.project_version or 1 }}</td>
+            <td style="padding: 0.6rem;"><span class="badge badge-neutral">{{ a.status }}</span></td>
+            <td style="padding: 0.6rem;">{{ a.progress_percent }}%</td>
+            <td style="padding: 0.6rem; color: var(--text-muted);">{{ a.reassignment_reason or a.override_reason or 'Auto/Manual Allocation' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" style="padding: 1.5rem; text-align: center; color: var(--text-muted);">No assignments recorded yet for this project.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

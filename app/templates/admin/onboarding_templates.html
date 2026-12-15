@@ -1,0 +1,288 @@
+{% extends 'admin/base_admin.html' %}
+
+{% block title %}Employee Onboarding Email Template — ANTI MATRIX Admin{% endblock %}
+
+{% block content %}
+<div style="padding: 2rem 2.5rem; max-width: 1280px;">
+
+  <!-- Header -->
+  <div style="margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem;">
+    <div>
+      <a href="{{ url_for('admin.create_employee') }}" style="display:inline-flex;align-items:center;gap:0.4rem;color:var(--text-muted);font-size:0.85rem;text-decoration:none;margin-bottom:0.75rem;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        Back to Create Employee
+      </a>
+      <h1 style="font-size: 1.55rem; font-weight: 800; color: var(--text-primary); margin: 0 0 0.25rem;">Employee Onboarding Email Template</h1>
+      <p style="color: var(--text-muted); font-size: 0.875rem; margin: 0;">Customize the template name, subject, and onboarding email content used when sending single-use activation links.</p>
+    </div>
+
+    <div style="font-size: 0.8rem; color: var(--text-muted); text-align: right;">
+      {% if template_data.updated_at %}
+        Last updated: <strong style="color: var(--text-primary);">{{ template_data.updated_at[:19].replace('T', ' ') }} UTC</strong>
+        {% if template_data.updated_by_name %}by <strong>{{ template_data.updated_by_name }}</strong>{% endif %}
+      {% else %}
+        Status: <span style="color: #34D399; font-weight: 700;">Using Built-in Default Template</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Provider Connectivity Banner -->
+  <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 0.9rem 1.25rem; margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+    <div style="display: flex; align-items: center; gap: 0.75rem; font-size: 0.84rem;">
+      <span id="providerStatusBadge" style="font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 999px;
+        {% if provider_summary and provider_summary.configured %}background: rgba(16,185,129,0.15); color: #34D399;
+        {% else %}background: rgba(239,68,68,0.15); color: #F87171;{% endif %}">
+        {{ provider_summary.provider if provider_summary else 'Email Provider' }}
+      </span>
+      <span id="providerStatusText" style="color: var(--text-muted);">
+        {% if provider_summary and provider_summary.configured %}
+          Configured sender: <strong style="color: var(--text-primary);">{{ provider_summary.sender_email }}</strong>
+        {% else %}
+          Email provider credentials are not configured yet.
+        {% endif %}
+      </span>
+    </div>
+    <button type="button" onclick="verifyEmailProvider()" class="btn btn-secondary btn-sm" style="font-size: 0.78rem;">
+      Verify Provider Connection
+    </button>
+  </div>
+
+  <div id="templateAlertBox" style="display:none; padding: 0.9rem 1.15rem; border-radius: 10px; font-size: 0.85rem; margin-bottom: 1.25rem;"></div>
+
+  <div style="display: grid; grid-template-columns: minmax(340px, 1.15fr) minmax(320px, 1fr); gap: 1.5rem; align-items: start;">
+
+    <!-- Left: Template Editor Form -->
+    <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; overflow: hidden;">
+      <div style="padding: 1.15rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(59,130,246,0.06);">
+        <h2 style="font-size: 1rem; font-weight: 700; color: var(--text-primary); margin: 0;">Template Editor</h2>
+        <p style="font-size: 0.78rem; color: var(--text-muted); margin: 0.2rem 0 0;">Plain text with supported placeholders rendered safely inside Anti-Matrix HTML email formatting. Raw HTML/script tags are blocked.</p>
+      </div>
+
+      <form method="POST" action="{{ url_for('admin.email_templates') }}" id="onboardingTemplateForm" style="padding: 1.5rem;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" id="templateActionInput" value="save">
+
+        <div style="margin-bottom: 1.1rem;">
+          <label for="templateNameInput" style="display:block;font-size:0.8rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.45rem;">Template Name</label>
+          <input type="text" id="templateNameInput" name="template_name" maxlength="120" required
+                 value="{{ template_data.name or 'Employee Onboarding Email Template' }}"
+                 style="width:100%;box-sizing:border-box;padding:0.7rem 0.95rem;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:10px;color:var(--text-primary);font-size:0.88rem;">
+        </div>
+
+        <div style="margin-bottom: 1.1rem;">
+          <label for="templateSubjectInput" style="display:block;font-size:0.8rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.45rem;">Email Subject</label>
+          <input type="text" id="templateSubjectInput" name="subject" maxlength="255" required
+                 value="{{ template_data.subject }}"
+                 style="width:100%;box-sizing:border-box;padding:0.75rem 0.95rem;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:10px;color:var(--text-primary);font-size:0.9rem;">
+        </div>
+
+        <div style="margin-bottom: 1rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.45rem;">
+            <label for="templateBodyInput" style="font-size:0.8rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;">Email Body Template</label>
+            <span style="font-size:0.75rem;color:var(--text-muted);">Must contain <code style="color:#60A5FA;">{{"{{activation_link}}"}}</code></span>
+          </div>
+          <textarea id="templateBodyInput" name="body_template" rows="15" required
+                    style="width:100%;box-sizing:border-box;padding:0.85rem 1rem;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:10px;color:var(--text-primary);font-family:var(--font-mono);font-size:0.82rem;line-height:1.55;resize:vertical;">{{ template_data.body_template }}</textarea>
+        </div>
+
+        <!-- Placeholder Chips -->
+        <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0.85rem 1rem; margin-bottom: 1.35rem;">
+          <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.5rem;">Supported Placeholders (Click to Insert)</div>
+          <div style="display:flex;flex-wrap:wrap;gap:0.4rem;">
+            {% for ph in placeholders %}
+            <button type="button" onclick="insertPlaceholder('{{ ph }}')"
+                    style="padding:0.25rem 0.55rem;border-radius:6px;border:1px solid rgba(59,130,246,0.3);background:rgba(59,130,246,0.1);color:#60A5FA;font-family:var(--font-mono);font-size:0.74rem;cursor:pointer;">
+              &#123;&#123;{{ ph }}&#125;&#125;
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div style="display:flex;gap:0.75rem;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-bottom:1.35rem;">
+          <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+            <button type="submit" onclick="document.getElementById('templateActionInput').value='save'" class="btn btn-primary" style="font-weight:700;">
+              Save Template
+            </button>
+            <button type="button" onclick="refreshTemplatePreview()" class="btn btn-secondary" style="font-weight:600;">
+              Preview Email
+            </button>
+          </div>
+
+          <button type="submit"
+                  onclick="if (!confirm('Restore the built-in default Employee Onboarding Email Template?')) return false; document.getElementById('templateActionInput').value='restore_default';"
+                  class="btn btn-secondary"
+                  style="color:#FBBF24;border-color:rgba(245,158,11,0.35);font-size:0.82rem;">
+            Restore Default Template
+          </button>
+        </div>
+
+        <!-- Send Test Email Bar -->
+        <div style="padding-top: 1.15rem; border-top: 1px solid var(--border-subtle);">
+          <label for="testRecipientEmail" style="display:block;font-size:0.78rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.45rem;">Send Test Email (Sample Data Only)</label>
+          <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+            <input type="email" id="testRecipientEmail" placeholder="admin@antimatrix.co.in"
+                   style="flex:1;min-width:210px;padding:0.65rem 0.9rem;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:9px;color:var(--text-primary);font-size:0.86rem;">
+            <button type="button" id="sendTestEmailBtn" onclick="sendTestOnboardingEmail()" class="btn btn-secondary" style="font-weight:700;white-space:nowrap;">
+              Send Test Email
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- Right: Live Safe Preview -->
+    <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; overflow: hidden;">
+      <div style="padding: 1.15rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(16,185,129,0.06); display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+        <div>
+          <h2 style="font-size: 1rem; font-weight: 700; color: var(--text-primary); margin: 0;">Rendered Email Preview</h2>
+          <p style="font-size: 0.78rem; color: var(--text-muted); margin: 0.2rem 0 0;">Sample preview (HTML formatting &amp; plain-text)</p>
+        </div>
+        <div style="display:flex;gap:0.35rem;">
+          <button type="button" onclick="switchPreviewMode('html')" id="tabHtmlBtn" class="btn btn-primary btn-sm" style="font-size:0.74rem;padding:0.3rem 0.7rem;">HTML</button>
+          <button type="button" onclick="switchPreviewMode('text')" id="tabTextBtn" class="btn btn-secondary btn-sm" style="font-size:0.74rem;padding:0.3rem 0.7rem;">Plain Text</button>
+        </div>
+      </div>
+
+      <div style="padding: 1.25rem 1.5rem;">
+        <div style="margin-bottom: 0.85rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: rgba(255,255,255,0.025); border: 1px solid var(--border-subtle); font-size: 0.82rem;">
+          <span style="color: var(--text-muted); font-weight: 600;">Subject: </span>
+          <strong id="previewSubjectLine" style="color: var(--text-primary);">{{ preview.subject if preview else template_data.subject }}</strong>
+        </div>
+
+        <iframe id="emailPreviewFrame"
+                sandbox=""
+                title="Onboarding Email Preview"
+                srcdoc="{{ preview.html_body|e if preview else '' }}"
+                style="width:100%;height:540px;border:1px solid var(--border-subtle);border-radius:10px;background:#f1f5f9;"></iframe>
+
+        <pre id="emailTextPreview" style="display:none;width:100%;height:540px;box-sizing:border-box;overflow:auto;margin:0;padding:1rem;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-input);color:var(--text-primary);font-family:var(--font-mono);font-size:0.8rem;line-height:1.55;white-space:pre-wrap;">{{ preview.text_body if preview else '' }}</pre>
+      </div>
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function getCsrfToken() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute('content') : '';
+  }
+
+  function showTemplateAlert(isOk, msg) {
+    const box = document.getElementById('templateAlertBox');
+    box.style.display = 'block';
+    box.style.background = isOk ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)';
+    box.style.border = isOk ? '1px solid rgba(16,185,129,0.35)' : '1px solid rgba(239,68,68,0.35)';
+    box.style.color = isOk ? '#34D399' : '#FCA5A5';
+    box.textContent = msg;
+  }
+
+  function switchPreviewMode(mode) {
+    const iframe = document.getElementById('emailPreviewFrame');
+    const pre = document.getElementById('emailTextPreview');
+    const htmlBtn = document.getElementById('tabHtmlBtn');
+    const textBtn = document.getElementById('tabTextBtn');
+    if (mode === 'text') {
+      iframe.style.display = 'none';
+      pre.style.display = 'block';
+      htmlBtn.className = 'btn btn-secondary btn-sm';
+      textBtn.className = 'btn btn-primary btn-sm';
+    } else {
+      iframe.style.display = 'block';
+      pre.style.display = 'none';
+      htmlBtn.className = 'btn btn-primary btn-sm';
+      textBtn.className = 'btn btn-secondary btn-sm';
+    }
+  }
+
+  function insertPlaceholder(name) {
+    const textarea = document.getElementById('templateBodyInput');
+    if (!textarea) return;
+    const tag = '{{' + name + '}}';
+    const start = textarea.selectionStart || 0;
+    const end = textarea.selectionEnd || 0;
+    const val = textarea.value;
+    textarea.value = val.slice(0, start) + tag + val.slice(end);
+    textarea.focus();
+    textarea.setSelectionRange(start + tag.length, start + tag.length);
+  }
+
+  async function refreshTemplatePreview() {
+    const subject = document.getElementById('templateSubjectInput').value;
+    const body = document.getElementById('templateBodyInput').value;
+    const box = document.getElementById('templateAlertBox');
+    box.style.display = 'none';
+
+    try {
+      const res = await fetch('/admin/templates/preview', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken(),
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({ subject: subject, body_template: body })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showTemplateAlert(false, data.error || 'Template validation failed.');
+        return;
+      }
+      document.getElementById('previewSubjectLine').textContent = data.preview.subject;
+      document.getElementById('emailPreviewFrame').srcdoc = data.preview.html_body;
+      document.getElementById('emailTextPreview').textContent = data.preview.text_body;
+    } catch (e) {
+      showTemplateAlert(false, 'Network error generating template preview.');
+    }
+  }
+
+  async function verifyEmailProvider() {
+    const badge = document.getElementById('providerStatusBadge');
+    const txt = document.getElementById('providerStatusText');
+    try {
+      const res = await fetch('/admin/templates/provider-status', { headers: { 'Accept': 'application/json' } });
+      const data = await res.json();
+      const st = data.status || {};
+      badge.textContent = st.provider || 'Provider';
+      badge.style.background = data.success ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)';
+      badge.style.color = data.success ? '#34D399' : '#F87171';
+      txt.textContent = st.message || 'Provider check finished.';
+    } catch (e) {
+      showTemplateAlert(false, 'Network error verifying email provider.');
+    }
+  }
+
+  async function sendTestOnboardingEmail() {
+    const recipient = (document.getElementById('testRecipientEmail').value || '').trim();
+    const subject = document.getElementById('templateSubjectInput').value;
+    const body = document.getElementById('templateBodyInput').value;
+    const btn = document.getElementById('sendTestEmailBtn');
+
+    if (!recipient) {
+      showTemplateAlert(false, 'Please enter a recipient email address to send a test email.');
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    try {
+      const res = await fetch('/admin/templates/send-test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken(),
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({ recipient_email: recipient, subject: subject, body_template: body })
+      });
+      const data = await res.json();
+      showTemplateAlert(Boolean(res.ok && data.success), data.success ? (data.message || 'Test email sent.') : (data.error || 'Failed to send test email.'));
+    } catch (e) {
+      showTemplateAlert(false, 'Network error sending test email.');
+    }
+    btn.disabled = false;
+    btn.textContent = 'Send Test Email';
+  }
+</script>
+{% endblock %}

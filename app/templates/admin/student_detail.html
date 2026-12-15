@@ -81,30 +81,137 @@
     </div>
   </div>
 
-  <!-- Admin Sample Document Buttons Card (1 col) -->
+  <!-- Admin Internship Completion & Certification Control Panel (1 col) -->
   <div class="card" style="margin-bottom: 0;">
     <h3 class="card-title" style="font-size: 1rem; margin-bottom: 0.75rem;">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
-      Document Generator (Sample)
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+      Completion & Payment Status
     </h3>
-    <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">
-      Phase 1 UI triggers for corporate credentials dispatch:
-    </p>
 
-    <div style="display: flex; flex-direction: column; gap: 0.65rem;">
-      <button onclick="showAdminDocModal('Offer Letter')" class="btn btn-secondary btn-sm btn-block">
-        📄 Generate Offer Letter
-      </button>
-      <button onclick="showAdminDocModal('Joining Letter')" class="btn btn-secondary btn-sm btn-block">
-        📄 Generate Joining Letter
-      </button>
-      <button onclick="showAdminDocModal('Completion Certificate')" class="btn btn-secondary btn-sm btn-block">
-        🎓 Generate Completion Certificate
-      </button>
-      <button onclick="showAdminDocModal('Experience Letter')" class="btn btn-secondary btn-sm btn-block">
-        💼 Generate Experience Letter
-      </button>
+    <!-- Requirements & Approval Status Badges -->
+    <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.85rem; font-size: 0.82rem; background: var(--bg-surface-elevated); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <span style="color: var(--text-muted);">Milestones:</span>
+        {% if internship and internship.is_requirements_completed %}
+          <span style="color: #10B981; font-weight: 700;">✓ 100% Completed</span>
+        {% else %}
+          <span style="color: #F59E0B; font-weight: 700;">⏳ {{ internship.progress_percent if internship else 0 }}% In Progress</span>
+        {% endif %}
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <span style="color: var(--text-muted);">Admin Approval:</span>
+        {% if internship and internship.is_completion_approved %}
+          <span style="background: rgba(16,185,129,0.15); color: #10B981; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem;">
+            APPROVED
+          </span>
+        {% else %}
+          <span style="background: rgba(245,158,11,0.15); color: #F59E0B; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem;">
+            PENDING APPROVAL
+          </span>
+        {% endif %}
+      </div>
+
+      {% if internship and internship.is_completion_approved and internship.completion_approved_at %}
+        <div style="font-size: 0.72rem; color: var(--text-muted); border-top: 1px solid var(--border-subtle); padding-top: 0.4rem;">
+          Approved by <strong>{{ internship.completion_approver.full_name if internship.completion_approver else 'Admin' }}</strong> on {{ internship.completion_approved_at.strftime('%d %b %Y') }}
+        </div>
+      {% endif %}
+
+      <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: 0.4rem;">
+        <span style="color: var(--text-muted);">Payment:</span>
+        {% if internship and internship.is_payment_verified %}
+          <span style="background: rgba(16,185,129,0.15); color: #10B981; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem;">
+            PAID (₹{{ "%.2f"|format(internship.latest_payment_record.amount) }})
+          </span>
+        {% elif internship and internship.payment_status_state == 'PAYMENT_PENDING' %}
+          <span style="background: rgba(245,158,11,0.15); color: #F59E0B; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem;">
+            PENDING (₹{{ "%.2f"|format(internship.completion_fee) }})
+          </span>
+        {% elif internship and internship.payment_status_state == 'PAYMENT_FAILED' %}
+          <span style="background: rgba(239,68,68,0.15); color: #EF4444; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem;">
+            FAILED
+          </span>
+        {% else %}
+          <span style="background: rgba(100,116,139,0.15); color: #94A3B8; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem;">
+            NOT ELIGIBLE
+          </span>
+        {% endif %}
+      </div>
+
+      {% if internship and internship.latest_payment_record %}
+        {% set p = internship.latest_payment_record %}
+        <div style="font-size: 0.72rem; color: var(--text-muted); display: flex; flex-direction: column; gap: 0.15rem;">
+          <div>Order: <span class="mono">{{ p.gateway_order_id or p.order_id }}</span></div>
+          {% if p.gateway_payment_id %}
+            <div>Txn ID: <span class="mono">{{ p.gateway_payment_id }}</span></div>
+          {% endif %}
+          {% if p.payment_date %}
+            <div>Paid on: {{ p.payment_date.strftime('%d %b %Y, %H:%M') }}</div>
+          {% endif %}
+        </div>
+      {% endif %}
+
+      {% if issuance %}
+        <div style="border-top: 1px solid var(--border-subtle); padding-top: 0.55rem; margin-top: 0.25rem; display: flex; flex-direction: column; gap: 0.25rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="color: var(--text-muted);">Onboarding Tracking:</span>
+            <span style="font-size: 0.72rem; font-weight: 700; color: {% if issuance.issuance_status == 'CREDENTIALS_SENT' %}#10B981{% elif issuance.issuance_status == 'EMAIL_FAILED' %}#EF4444{% else %}#60A5FA{% endif %};">
+              {{ issuance.status_label }}
+            </span>
+          </div>
+          <div style="font-size: 0.72rem; color: var(--text-muted);">Candidate ID: <span class="mono">{{ issuance.candidate_id }}</span></div>
+          {% if issuance.credentials_issued_at %}
+            <div style="font-size: 0.72rem; color: var(--text-muted);">Issued: {{ issuance.credentials_issued_at.strftime('%d %b %Y, %H:%M UTC') }}</div>
+          {% endif %}
+          {% if issuance.last_email_retry_at %}
+            <div style="font-size: 0.72rem; color: var(--text-muted);">Last Email Retry: {{ issuance.last_email_retry_at.strftime('%d %b %Y, %H:%M UTC') }}</div>
+          {% endif %}
+        </div>
+      {% endif %}
     </div>
+
+    <!-- Certificate Access Links -->
+    <div style="margin-bottom: 0.85rem;">
+      {% if internship and internship.is_payment_verified %}
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          <a href="{{ url_for('admin.admin_download_document', student_id=student.id, doc_type='CERTIFICATE') }}" class="btn btn-primary btn-sm btn-block" style="text-decoration: none; text-align: center;">
+            🎓 Download Certificate
+          </a>
+          {% if internship.plan and internship.plan.duration_months >= 3 %}
+            <a href="{{ url_for('admin.admin_download_document', student_id=student.id, doc_type='EXPERIENCE_LETTER') }}" class="btn btn-secondary btn-sm btn-block" style="text-decoration: none; text-align: center;">
+              💼 Download Experience Letter
+            </a>
+          {% endif %}
+        </div>
+      {% else %}
+        <div style="font-size: 0.75rem; color: var(--text-muted); background: rgba(255,255,255,0.03); border: 1px dashed var(--border-subtle); padding: 0.6rem; border-radius: 6px; text-align: center;">
+          🔒 Official certificates remain locked until student completes post-completion payment verification.
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- Admin Completion Action -->
+    {% if internship %}
+      {% if not internship.is_completion_approved %}
+        <form method="POST" action="{{ url_for('admin.approve_internship_completion', internship_id=internship.id) }}" onsubmit="return confirm('Approve completion for {{ student.user.full_name }}? This will unlock the ₹{{ "%.2f"|format(internship.completion_fee) }} checkout on their dashboard.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div style="margin-bottom: 0.5rem;">
+            <input type="text" name="notes" class="form-control" placeholder="Optional approval remarks..." style="font-size: 0.78rem; padding: 0.4rem 0.6rem;">
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm btn-block" style="background: #10B981; border-color: #059669; font-weight: 700; font-size: 0.8rem;" {% if not internship.is_requirements_completed %}disabled title="All project milestones must be completed first"{% endif %}>
+            ✓ Approve Completion (Unlock ₹{{ "%.2f"|format(internship.completion_fee) }})
+          </button>
+        </form>
+      {% elif not internship.is_payment_verified %}
+        <form method="POST" action="{{ url_for('admin.revoke_internship_completion', internship_id=internship.id) }}" onsubmit="return confirm('Revoke completion approval for {{ student.user.full_name }}? Student payment will be locked again.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-secondary btn-sm btn-block" style="color: #EF4444; border-color: rgba(239,68,68,0.35); font-size: 0.78rem;">
+            Revoke Completion Approval
+          </button>
+        </form>
+      {% endif %}
+    {% endif %}
   </div>
 </div>
 

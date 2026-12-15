@@ -35,6 +35,65 @@
   <!-- Flash Messages Container -->
   <div id="alertBox" style="display: none; margin-bottom: 1.5rem;"></div>
 
+  <!-- Download Project JSON Templates Section -->
+  <div class="card" style="background: var(--bg-card); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 16px; padding: 1.5rem 2rem; margin-bottom: 2rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.15rem;">
+      <div>
+        <h2 style="font-size: 1.1rem; font-weight: 800; color: var(--text-main); margin: 0 0 0.2rem;">
+          Download Project JSON Templates
+        </h2>
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0;">
+          Schema v1.0 starter templates supporting single or multi-project JSON imports (weights totaling 100%). Templates are editable starter files and are not auto-seeded.
+        </p>
+      </div>
+      <span class="badge badge-success">Schema v1.0</span>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1rem;">
+      <!-- 1-Month Template -->
+      <div style="background: rgba(15, 23, 42, 0.35); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 1.15rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem;">
+          <strong style="color: var(--text-main); font-size: 0.95rem;">1-Month Project Template</strong>
+          <span class="badge badge-info">4 Weekly Milestones</span>
+        </div>
+        <div class="mono" style="font-size: 0.75rem; color: #10B981; margin-bottom: 0.85rem;">anti_matrix_1_month_project_template.json</div>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <a href="{{ url_for('admin.download_project_json_template', duration_months=1, download=1) }}" class="btn btn-primary btn-sm">Download Template</a>
+          <button type="button" onclick="openJsonTemplateModal(1)" class="btn btn-secondary btn-sm">View JSON Template</button>
+          <button type="button" onclick="copyJsonTemplate(1, this)" class="btn btn-secondary btn-sm">Copy JSON Template</button>
+        </div>
+      </div>
+
+      <!-- 3-Month Template -->
+      <div style="background: rgba(15, 23, 42, 0.35); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 1.15rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem;">
+          <strong style="color: var(--text-main); font-size: 0.95rem;">3-Month Project Template</strong>
+          <span class="badge badge-neutral" style="background: rgba(139, 92, 246, 0.18); color: #A78BFA;">12 Weekly Milestones</span>
+        </div>
+        <div class="mono" style="font-size: 0.75rem; color: #10B981; margin-bottom: 0.85rem;">anti_matrix_3_month_project_template.json</div>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <a href="{{ url_for('admin.download_project_json_template', duration_months=3, download=1) }}" class="btn btn-primary btn-sm">Download Template</a>
+          <button type="button" onclick="openJsonTemplateModal(3)" class="btn btn-secondary btn-sm">View JSON Template</button>
+          <button type="button" onclick="copyJsonTemplate(3, this)" class="btn btn-secondary btn-sm">Copy JSON Template</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Template JSON Viewer Modal -->
+  <div id="jsonTemplateModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 9998; align-items: center; justify-content: center;">
+    <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; max-width: 780px; width: 92%; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden;">
+      <div style="padding: 1rem 1.25rem; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center;">
+        <strong id="jsonTemplateModalTitle" style="color: var(--text-main);">Project JSON Template</strong>
+        <div style="display: flex; gap: 0.5rem;">
+          <button type="button" onclick="copyModalJson(this)" class="btn btn-primary btn-sm">Copy JSON</button>
+          <button type="button" onclick="document.getElementById('jsonTemplateModal').style.display='none'" class="btn btn-secondary btn-sm">Close</button>
+        </div>
+      </div>
+      <pre id="jsonTemplateModalBody" style="margin: 0; padding: 1.25rem; overflow: auto; font-family: var(--font-mono); font-size: 0.78rem; color: #E2E8F0; background: #0B1120; line-height: 1.45;"></pre>
+    </div>
+  </div>
+
   <!-- Upload Card -->
   <div class="card" style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; padding: 2rem; margin-bottom: 2.5rem; box-shadow: 0 10px 30px rgba(0,0,0,0.3);">
 
@@ -175,20 +234,27 @@
       </div>
 
       <!-- Preview Actions Footer -->
-      <div style="padding: 1.25rem 2rem; background: rgba(0,0,0,0.25); border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; align-items: center; gap: 1rem;">
-        <button type="button" onclick="cancelPreview()" class="btn btn-secondary" style="padding: 0.75rem 1.5rem;">
-          Cancel
-        </button>
+      <div style="padding: 1.25rem 2rem; background: rgba(0,0,0,0.25); border-top: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+        <div id="batchSummaryBadges" style="font-size: 0.8rem; color: var(--text-muted);"></div>
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+          <button type="button" onclick="cancelPreview()" class="btn btn-secondary" style="padding: 0.75rem 1.5rem;">
+            Cancel Import
+          </button>
 
-        <button type="button" id="btnConfirmImport" onclick="confirmImport(false)" class="btn btn-primary" style="padding: 0.75rem 1.75rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-          Confirm Import
-        </button>
+          <button type="button" id="btnConfirmImport" onclick="confirmImport(false, 'fail')" class="btn btn-primary" style="padding: 0.75rem 1.75rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            Confirm Import
+          </button>
 
-        <button type="button" id="btnUpdateImport" onclick="confirmImport(true)" class="btn btn-warning" style="display: none; padding: 0.75rem 1.75rem; font-weight: 700; background: #F59E0B; color: #000; border: none; border-radius: 8px; cursor: pointer; align-items: center; gap: 0.5rem;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-          Update Existing Project
-        </button>
+          <button type="button" id="btnSkipDuplicatesImport" onclick="confirmImport(false, 'skip')" class="btn btn-secondary" style="display: none; padding: 0.75rem 1.25rem; font-weight: 700; align-items: center; gap: 0.5rem;">
+            Skip Existing Projects
+          </button>
+
+          <button type="button" id="btnUpdateImport" onclick="confirmImport(true, 'update')" class="btn btn-warning" style="display: none; padding: 0.75rem 1.75rem; font-weight: 700; background: #F59E0B; color: #000; border: none; border-radius: 8px; cursor: pointer; align-items: center; gap: 0.5rem;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+            Update Existing Project
+          </button>
+        </div>
       </div>
 
     </div>
@@ -272,8 +338,43 @@
 <!-- Client-side Interactive JavaScript -->
 <script>
 const CSRF_TOKEN = "{{ csrf_token() }}";
+const TEMPLATE_1M_TEXT = {{ template_1m_json|tojson }};
+const TEMPLATE_3M_TEXT = {{ template_3m_json|tojson }};
 let currentSelectedFile = null;
 let currentPreviewData = null;
+
+function openJsonTemplateModal(durationMonths) {
+  const modal = document.getElementById('jsonTemplateModal');
+  const title = document.getElementById('jsonTemplateModalTitle');
+  const body = document.getElementById('jsonTemplateModalBody');
+  title.textContent = durationMonths === 3
+    ? 'anti_matrix_3_month_project_template.json (12 Weekly Milestones)'
+    : 'anti_matrix_1_month_project_template.json (4 Weekly Milestones)';
+  body.textContent = durationMonths === 3 ? TEMPLATE_3M_TEXT : TEMPLATE_1M_TEXT;
+  modal.style.display = 'flex';
+}
+
+function copyJsonTemplate(durationMonths, btn) {
+  const text = durationMonths === 3 ? TEMPLATE_3M_TEXT : TEMPLATE_1M_TEXT;
+  navigator.clipboard.writeText(text).then(() => {
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    }
+  });
+}
+
+function copyModalJson(btn) {
+  const text = document.getElementById('jsonTemplateModalBody').textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    }
+  });
+}
 
 function handleDragOver(e) {
   e.preventDefault();
@@ -461,16 +562,26 @@ function renderPreviewCard(p, isDuplicate, existingCode) {
   const dupBox = document.getElementById('duplicateWarningBox');
   const btnConfirm = document.getElementById('btnConfirmImport');
   const btnUpdate = document.getElementById('btnUpdateImport');
+  const btnSkipDup = document.getElementById('btnSkipDuplicatesImport');
+  const batchSummary = document.getElementById('batchSummaryBadges');
+
+  if (batchSummary && p.is_batch) {
+    batchSummary.innerHTML = `File Projects: <strong>${p.total_projects}</strong> · New Valid: <strong style="color:#10B981;">${p.valid_count}</strong> · Duplicates: <strong style="color:#F59E0B;">${p.duplicate_count}</strong> · Invalid: <strong style="color:#EF4444;">${p.invalid_count}</strong>`;
+  } else if (batchSummary) {
+    batchSummary.textContent = '';
+  }
 
   if (isDuplicate) {
     dupBox.style.display = 'block';
     document.getElementById('dupProblemId').textContent = existingCode || p.problem_id;
     btnConfirm.style.display = 'none';
     btnUpdate.style.display = 'inline-flex';
+    if (btnSkipDup) btnSkipDup.style.display = (p.is_batch && p.valid_count > 0) ? 'inline-flex' : 'inline-flex';
   } else {
     dupBox.style.display = 'none';
     btnConfirm.style.display = 'inline-flex';
     btnUpdate.style.display = 'none';
+    if (btnSkipDup) btnSkipDup.style.display = 'none';
   }
 
   // Render Weeks list
@@ -527,7 +638,7 @@ function cancelPreview() {
   hideAlert();
 }
 
-async function confirmImport(overwrite = false) {
+async function confirmImport(overwrite = false, duplicateMode = null) {
   if (!currentSelectedFile) {
     showAlert('Please choose a JSON file first.', 'warning');
     return;
@@ -541,10 +652,14 @@ async function confirmImport(overwrite = false) {
   if (overwrite) {
     formData.append('overwrite', 'true');
   }
+  if (duplicateMode) {
+    formData.append('duplicate_mode', duplicateMode);
+  }
 
   const btnConfirm = document.getElementById('btnConfirmImport');
   const btnUpdate = document.getElementById('btnUpdateImport');
-  const targetBtn = overwrite ? btnUpdate : btnConfirm;
+  const btnSkip = document.getElementById('btnSkipDuplicatesImport');
+  const targetBtn = duplicateMode === 'skip' ? btnSkip : (overwrite ? btnUpdate : btnConfirm);
   
   targetBtn.disabled = true;
   const originalText = targetBtn.innerHTML;

@@ -19,7 +19,8 @@ class User(db.Model, UserMixin):
 
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
-    employee_id = db.Column(db.String(50), unique=True, nullable=True, index=True) # AM-ADM-..., AM-MTR-...
+    employee_id = db.Column(db.String(50), unique=True, nullable=True, index=True) # AM-ADM-..., AM-MTR-..., AM-INT-...
+    login_user_id = db.Column(db.String(50), unique=True, nullable=True, index=True) # Separate login User ID (e.g. AIM20260001)
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False, default='student') # super_admin, admin, hr, mentor, evaluator, student
     name = db.Column(db.String(100), nullable=True) # Portfolio compatibility
@@ -260,7 +261,7 @@ class Payment(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     # Canonical Anti-Matrix Corporate fields:
-    application_id = db.Column(db.Integer, nullable=False) # Foreign key to job_applications.id in production
+    application_id = db.Column(db.Integer, nullable=True) # Foreign key to job_applications.id in production (nullable for direct student completion payments)
     cashfree_order_id = db.Column(db.String(100), unique=True, nullable=False, index=True)
     cashfree_payment_session_id = db.Column(db.String(255), nullable=True)
     amount = db.Column(db.Float, nullable=False)
@@ -274,8 +275,10 @@ class Payment(db.Model):
 
     # Additional backward-compatible columns used by Internship Portal:
     student_id = db.Column(db.Integer, nullable=True)
+    internship_id = db.Column(db.Integer, db.ForeignKey('internships.id'), nullable=True)
     transaction_id = db.Column(db.String(100), nullable=True, index=True)
     order_id = db.Column(db.String(100), nullable=True)
+    handoff_reference = db.Column(db.String(100), nullable=True, index=True)
     status = db.Column(db.String(20), nullable=True) # Secondary alias for payment_status
     payment_method = db.Column(db.String(50), default='ONLINE', nullable=True)
     gateway_response_json = db.Column(db.Text, nullable=True)
@@ -283,6 +286,7 @@ class Payment(db.Model):
 
     # Relationships
     student = db.relationship('Student', primaryjoin="foreign(Payment.student_id) == Student.id", uselist=False, overlaps="payments")
+    internship = db.relationship('Internship', foreign_keys=[internship_id], backref=db.backref('payments', lazy='dynamic'))
 
     def __init__(self, **kwargs):
         # 1. Synchronize order_id and cashfree_order_id
@@ -372,11 +376,18 @@ class Internship(db.Model):
     progress_percent = db.Column(db.Integer, default=0)
     current_stage = db.Column(db.String(50), default='Week 1 Understanding')
     mentor_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    admin_approval_status = db.Column(db.String(30), default='PENDING', nullable=True) # PENDING, APPROVED, REJECTED
+    completion_approved_at = db.Column(db.DateTime, nullable=True)
+    completion_approved_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    completion_notes = db.Column(db.Text, nullable=True)
+    domain = db.Column(db.String(120), nullable=True)
+    allocation_status = db.Column(db.String(40), default='PENDING', nullable=True) # PENDING, ALLOCATED, AWAITING_ALLOCATION
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     # Relationships
     mentor = db.relationship('User', foreign_keys=[mentor_id])
+    completion_approver = db.relationship('User', foreign_keys=[completion_approved_by])
     assignments = db.relationship('ProjectAssignment', backref='internship', lazy='dynamic', cascade='all, delete-orphan')
     issued_documents = db.relationship('IssuedDocument', backref='internship', lazy='dynamic')
     verification = db.relationship('CertificateVerification', backref='internship', uselist=False)
@@ -427,7 +438,45 @@ class Internship(db.Model):
     def active_assignment(self):
         if hasattr(self, '_preloaded_active_assignment'):
             return self._preloaded_active_assignment
-        return self.assignments.order_by(ProjectAssignment.id.desc()).first()
+        primary = self.assignments.filter(
+            ProjectAssignment.status != 'REASSIGNED',
+            db.or_(ProjectAssignment.is_active == True, ProjectAssignment.is_active.is_(None))
+        ).order_by(ProjectAssignment.id.desc()).first()
+        if primary:
+            return primary
+        return self.assignments.filter(
+            ProjectAssignment.status != 'REASSIGNED'
+        ).order_by(ProjectAssignment.id.desc()).first()
+
+    @property
+    def historical_assignments(self):
+        return self.assignments.order_by(ProjectAssignment.id.desc()).all()
+
+    @property
+    def effective_domain(self):
+        if self.domain and self.domain.strip():
+            return self.domain.strip()
+        try:
+            from app.models import CandidateAccountIssuance
+            cai = CandidateAccountIssuance.query.filter_by(internship_id=self.id).first()
+            if cai and (cai.department or cai.offered_role):
+                return (cai.department or cai.offered_role or '').strip()
+        except Exception:
+            pass
+        if self.application and getattr(self.application, 'applied_role', None):
+            return self.application.applied_role.strip()
+        if self.student and self.student.department:
+            return self.student.department.name
+        return None
+
+    @property
+    def effective_duration_months(self):
+        if self.plan and getattr(self.plan, 'duration_months', None) in (1, 3):
+            return int(self.plan.duration_months)
+        prog_type = getattr(self.student, 'program_type', None) if self.student else None
+        if prog_type in ('1_month', '3_month'):
+            return 1 if prog_type == '1_month' else 3
+        return None
 
     def update_progress(self):
         assignment = self.active_assignment
@@ -443,8 +492,174 @@ class Internship(db.Model):
                     self.current_stage = "All Milestones Completed"
                 db.session.commit()
 
+    @property
+    def is_completion_approved(self):
+        return (self.admin_approval_status or '').upper() == 'APPROVED'
+
+    @property
+    def completion_fee(self):
+        try:
+            from flask import current_app
+            if self.plan and self.plan.duration_months == 3:
+                return float(current_app.config.get('COMPLETION_FEE_3_MONTH', 1.0))
+            return float(current_app.config.get('COMPLETION_FEE_1_MONTH', 1.0))
+        except Exception:
+            return 1.0
+
+    @property
+    def is_requirements_completed(self):
+        assignment = self.active_assignment
+        if not assignment:
+            return False
+        milestones = assignment.weekly_milestones.all()
+        if not milestones:
+            return False
+        return all(m.status in ['COMPLETED', 'APPROVED'] for m in milestones) and (self.progress_percent >= 100 or self.status == 'COMPLETED')
+
+    @property
+    def is_submissions_reviewed(self):
+        assignment = self.active_assignment
+        if not assignment:
+            return False
+        for m in assignment.weekly_milestones.all():
+            for sub in m.submissions.all():
+                if sub.status in ['SUBMITTED', 'UNDER_REVIEW', 'REVISION_REQUIRED', 'REDO_REQUIRED']:
+                    return False
+        return True
+
+    @property
+    def is_eligible_for_payment(self):
+        """
+        Student must satisfy all conditions:
+        1. Internship requirements are completed.
+        2. Required submissions are reviewed.
+        3. Admin explicitly approves internship completion.
+        4. Student's account is active and eligible for certificate issuance.
+        """
+        if not self.student or not self.student.user or not self.student.user.is_active:
+            return False
+        if not self.is_requirements_completed:
+            return False
+        if not self.is_submissions_reviewed:
+            return False
+        if not self.is_completion_approved:
+            return False
+        return True
+
+    @property
+    def successful_payment(self):
+        """Returns verified successful post-completion payment specifically for this internship."""
+        from app.models import Payment
+        pay = Payment.query.filter(
+            Payment.internship_id == self.id,
+            (
+                (Payment.payment_status.in_(['paid', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'completed'])) |
+                (Payment.status.in_(['paid', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'COMPLETED']))
+            )
+        ).order_by(Payment.id.desc()).first()
+        return pay
+
+    @property
+    def is_payment_verified(self):
+        return bool(self.successful_payment)
+
+    @property
+    def latest_payment_record(self):
+        if hasattr(self, '_preloaded_latest_payment'):
+            return self._preloaded_latest_payment
+        from app.models import Payment
+        return Payment.query.filter(
+            Payment.internship_id == self.id
+        ).order_by(Payment.id.desc()).first()
+
+    @property
+    def payment_status_state(self):
+        """
+        Supported states:
+        - NOT_ELIGIBLE
+        - PAYMENT_PENDING
+        - PAYMENT_SUCCESS
+        - PAYMENT_FAILED
+        - PAYMENT_CANCELLED
+        """
+        if not self.is_eligible_for_payment:
+            return 'NOT_ELIGIBLE'
+        if self.is_payment_verified:
+            return 'PAYMENT_SUCCESS'
+        latest = self.latest_payment_record
+        if latest:
+            pst = str(latest.payment_status or latest.status or '').lower()
+            if pst in ('paid', 'success', 'successful', 'completed'):
+                return 'PAYMENT_SUCCESS'
+            if pst in ('failed', 'failure', 'rejected'):
+                return 'PAYMENT_FAILED'
+            if pst in ('cancelled', 'canceled', 'user_dropped'):
+                return 'PAYMENT_CANCELLED'
+            return 'PAYMENT_PENDING'
+        return 'PAYMENT_PENDING'
+
     def __repr__(self):
         return f'<Internship {self.internship_no} - {self.status}>'
+
+
+class PaymentHandoff(db.Model):
+    __tablename__ = 'payment_handoffs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    handoff_token = db.Column(db.String(128), unique=True, nullable=False, index=True)
+    reference_id = db.Column(db.String(100), unique=True, nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id'), nullable=False, index=True)
+    internship_id = db.Column(db.Integer, db.ForeignKey('internships.id'), nullable=False, index=True)
+    amount = db.Column(db.Float, nullable=False)
+    currency = db.Column(db.String(10), default='INR', nullable=False)
+    purpose = db.Column(db.String(255), default='Internship Completion Credential Verification', nullable=False)
+    status = db.Column(db.String(30), default='PENDING', nullable=False) # PENDING, CONSUMED, EXPIRED, CANCELLED
+    is_consumed = db.Column(db.Boolean, default=False, nullable=False)
+    consumed_at = db.Column(db.DateTime, nullable=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    payment_id = db.Column(db.Integer, db.ForeignKey('payments.id'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    # Relationships
+    student = db.relationship('Student', foreign_keys=[student_id], backref=db.backref('payment_handoffs', lazy='dynamic'))
+    internship = db.relationship('Internship', foreign_keys=[internship_id], backref=db.backref('payment_handoffs', lazy='dynamic'))
+    payment = db.relationship('Payment', foreign_keys=[payment_id])
+
+    @property
+    def is_expired(self):
+        return datetime.utcnow() > self.expires_at
+
+    @property
+    def is_valid(self):
+        return (not self.is_consumed) and (self.status == 'PENDING') and (not self.is_expired)
+
+    def to_dict(self):
+        return {
+            'reference_id': self.reference_id,
+            'handoff_token': self.handoff_token,
+            'student_id': self.student_id,
+            'student_name': self.student.user.full_name if (self.student and self.student.user) else '',
+            'student_email': self.student.user.email if (self.student and self.student.user) else '',
+            'student_uid': self.student.student_uid if self.student else '',
+            'employee_id': self.student.user.employee_id if (self.student and self.student.user) else '',
+            'internship_id': self.internship_id,
+            'internship_no': self.internship.internship_no if self.internship else '',
+            'plan_title': self.internship.plan.title if (self.internship and self.internship.plan) else 'Project Internship',
+            'duration_months': self.internship.plan.duration_months if (self.internship and self.internship.plan) else 1,
+            'amount': float(self.amount),
+            'currency': self.currency,
+            'purpose': self.purpose,
+            'status': self.status,
+            'is_consumed': self.is_consumed,
+            'is_valid': self.is_valid,
+            'is_expired': self.is_expired,
+            'expires_at': self.expires_at.isoformat() if self.expires_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None
+        }
+
+    def __repr__(self):
+        return f'<PaymentHandoff {self.reference_id} - {self.status}>'
 
 
 class Document(db.Model):
@@ -494,12 +709,16 @@ class Project(db.Model):
     restrictions_json = db.Column(db.Text, nullable=True)
     final_deliverable_json = db.Column(db.Text, nullable=True)
     evaluation_json = db.Column(db.Text, nullable=True)
+    expected_deliverables_json = db.Column(db.Text, nullable=True, default='[]')
+    prerequisites_json = db.Column(db.Text, nullable=True, default='[]')
     source_json = db.Column(db.Text, nullable=True)
     source_json_name = db.Column(db.String(255), nullable=True)
     duration_weeks = db.Column(db.Integer, default=4) # 4 or 12
     duration_months = db.Column(db.Integer, default=1) # 1 or 3
     difficulty = db.Column(db.String(50), default='Intermediate') # Beginner, Intermediate, Advanced, Easy to Medium, etc.
     is_active = db.Column(db.Boolean, default=True)
+    is_archived = db.Column(db.Boolean, default=False, nullable=False)
+    version = db.Column(db.Integer, default=1, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -537,14 +756,24 @@ class Project(db.Model):
 
     @property
     def status(self):
+        if getattr(self, 'is_archived', False):
+            return 'ARCHIVED'
         return 'ACTIVE' if self.is_active else 'INACTIVE'
 
     @status.setter
     def status(self, val):
         if isinstance(val, bool):
             self.is_active = val
+            if val:
+                self.is_archived = False
         else:
-            self.is_active = (str(val).upper() == 'ACTIVE')
+            upper_val = str(val).upper()
+            if upper_val == 'ARCHIVED':
+                self.is_archived = True
+                self.is_active = False
+            else:
+                self.is_archived = False
+                self.is_active = (upper_val == 'ACTIVE')
 
     @property
     def total_weeks(self):
@@ -633,6 +862,81 @@ class Project(db.Model):
         try: return json.loads(self.evaluation_json) if self.evaluation_json else {}
         except: return {}
 
+    @property
+    def expected_deliverables(self):
+        try:
+            data = json.loads(self.expected_deliverables_json) if self.expected_deliverables_json else []
+            if data:
+                return data
+        except Exception:
+            pass
+        fd = self.final_deliverable
+        if isinstance(fd, list):
+            return fd
+        if isinstance(fd, dict) and fd.get('items'):
+            return fd['items']
+        return []
+
+    @property
+    def prerequisites(self):
+        try:
+            data = json.loads(self.prerequisites_json) if self.prerequisites_json else []
+            if data:
+                return data
+        except Exception:
+            pass
+        req = self.requirements
+        return req if isinstance(req, list) else []
+
+    @property
+    def total_assignments_count(self):
+        if hasattr(self, '_preloaded_total_assignments'):
+            return self._preloaded_total_assignments
+        try:
+            return self.assignments.count()
+        except Exception:
+            return 0
+
+    @property
+    def active_assignments_count(self):
+        if hasattr(self, '_preloaded_active_assignments'):
+            return self._preloaded_active_assignments
+        try:
+            from app.models import Internship, ProjectAssignment
+            return db.session.query(ProjectAssignment).join(
+                Internship, ProjectAssignment.internship_id == Internship.id
+            ).filter(
+                ProjectAssignment.project_id == self.id,
+                ProjectAssignment.status.in_(['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'REVISION_REQUIRED', 'UNDER_EVALUATION', 'ACTIVE']),
+                db.or_(ProjectAssignment.is_active == True, ProjectAssignment.is_active.is_(None)),
+                Internship.status == 'ACTIVE'
+            ).count()
+        except Exception:
+            return 0
+
+    @property
+    def completed_assignments_count(self):
+        if hasattr(self, '_preloaded_completed_assignments'):
+            return self._preloaded_completed_assignments
+        try:
+            from app.models import ProjectAssignment
+            return self.assignments.filter(
+                ProjectAssignment.status.in_(['COMPLETED', 'PASSED'])
+            ).count()
+        except Exception:
+            return 0
+
+    @property
+    def last_assigned_at(self):
+        if hasattr(self, '_preloaded_last_assigned_at'):
+            return self._preloaded_last_assigned_at
+        try:
+            from app.models import ProjectAssignment
+            row = self.assignments.order_by(ProjectAssignment.assigned_at.desc()).first()
+            return row.assigned_at if row else None
+        except Exception:
+            return None
+
 
 class ProjectWeek(db.Model):
     """Reusable project template week structure."""
@@ -658,6 +962,9 @@ class ProjectWeek(db.Model):
     demo_output_json = db.Column(db.Text, nullable=True)
     github_requirement = db.Column(db.Text, nullable=True)
     completion_condition = db.Column(db.Text, nullable=True)
+    start_week = db.Column(db.Integer, nullable=True)
+    end_week = db.Column(db.Integer, nullable=True)
+    weight = db.Column(db.Integer, nullable=True)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -694,15 +1001,24 @@ class ProjectTask(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     week_id = db.Column(db.Integer, db.ForeignKey('project_weeks.id', ondelete='CASCADE'), nullable=False)
+    task_code = db.Column(db.String(60), nullable=True)
     title = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=True)
     instructions = db.Column(db.Text, nullable=True)
     expected_output = db.Column(db.Text, nullable=True)
+    deliverables_json = db.Column(db.Text, nullable=True, default='[]')
     priority = db.Column(db.String(20), default='Medium')  # High, Medium, Low
     estimated_hours = db.Column(db.Float, nullable=True)
     order_num = db.Column(db.Integer, default=1)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    @property
+    def deliverables(self):
+        try:
+            return json.loads(self.deliverables_json) if self.deliverables_json else []
+        except Exception:
+            return []
 
     def __repr__(self):
         return f'<ProjectTask {self.title} ({self.priority})>'
@@ -722,7 +1038,9 @@ class TaskImportHistory(db.Model):
     total_weeks = db.Column(db.Integer, default=4)
     total_tasks = db.Column(db.Integer, default=0)
     imported_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
-    status = db.Column(db.String(30), default='IMPORTED') # IMPORTED, UPDATED, FAILED
+    status = db.Column(db.String(30), default='IMPORTED') # IMPORTED, UPDATED, SKIPPED, FAILED
+    schema_version = db.Column(db.String(20), nullable=True)
+    action_mode = db.Column(db.String(30), nullable=True)
     error_message = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -757,6 +1075,14 @@ class ProjectAssignment(db.Model):
     challenges = db.Column(db.Text, nullable=True)
     remarks = db.Column(db.Text, nullable=True)
     submitted_at = db.Column(db.DateTime, nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=True)
+    is_primary = db.Column(db.Boolean, default=True, nullable=True)
+    project_version = db.Column(db.Integer, default=1, nullable=True)
+    project_snapshot_json = db.Column(db.Text, nullable=True)
+    reassigned_from_id = db.Column(db.Integer, nullable=True)
+    reassignment_reason = db.Column(db.Text, nullable=True)
+    manual_override = db.Column(db.Boolean, default=False, nullable=True)
+    override_reason = db.Column(db.Text, nullable=True)
 
     assigner = db.relationship('User', foreign_keys=[assigned_by])
     evaluation = db.relationship('Evaluation', backref='assignment', uselist=False)
@@ -789,6 +1115,9 @@ class WeeklyMilestone(db.Model):
     objective = db.Column(db.Text, nullable=False)
     instructions = db.Column(db.Text, nullable=True)
     deliverables_json = db.Column(db.Text, nullable=True)
+    start_week = db.Column(db.Integer, nullable=True)
+    end_week = db.Column(db.Integer, nullable=True)
+    weight = db.Column(db.Integer, nullable=True)
     status = db.Column(db.String(30), default='LOCKED') # LOCKED, AVAILABLE, IN_PROGRESS, SUBMITTED, UNDER_REVIEW, APPROVED, REDO_REQUIRED, REVISION_REQUIRED, COMPLETED
     started_at = db.Column(db.DateTime, nullable=True)
     due_at = db.Column(db.DateTime, nullable=True)
@@ -884,7 +1213,9 @@ class WeeklyTask(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     milestone_id = db.Column(db.Integer, db.ForeignKey('weekly_milestones.id', ondelete='CASCADE'), nullable=False)
+    task_code = db.Column(db.String(60), nullable=True)
     task_text = db.Column(db.String(255), nullable=False)
+    deliverables_json = db.Column(db.Text, nullable=True)
     is_completed = db.Column(db.Boolean, default=False)
     order_num = db.Column(db.Integer, default=1)
 
@@ -1203,4 +1534,205 @@ class EmployeeOnboardingCredential(db.Model):
 
     def __repr__(self):
         return f"<EmployeeOnboardingCredential id={self.id} employee_id='{self.employee_id}' status='{self.status}'>"
+
+
+class CandidateAccountIssuance(db.Model):
+    """
+    Tracks Assessment Site offer-verified candidates and their Internship Portal
+    account creation, onboarding email dispatch, retry history, and duplicate guard.
+    Enforces 1-to-1 mapping between Assessment Site candidate_id and Internship Portal User.
+    """
+    __tablename__ = 'candidate_account_issuances'
+
+    STATUS_LABELS = {
+        'OFFER_ISSUED_PENDING': 'Offer Issued — Credentials Pending',
+        'ACCOUNT_CREATED_EMAIL_PENDING': 'Account Created — Email Pending',
+        'CREDENTIALS_SENT': 'Credentials Sent',
+        'EMAIL_FAILED': 'Email Failed',
+        'ALREADY_REGISTERED': 'Already Registered',
+    }
+
+    id = db.Column(db.Integer, primary_key=True)
+    candidate_id = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    application_id = db.Column(db.String(64), nullable=True, index=True)
+    offer_letter_number = db.Column(db.String(60), nullable=True)
+    candidate_name = db.Column(db.String(160), nullable=False)
+    candidate_email = db.Column(db.String(150), nullable=False, index=True)
+    candidate_phone = db.Column(db.String(30), nullable=True)
+    department = db.Column(db.String(120), nullable=True)
+    offered_role = db.Column(db.String(150), nullable=True)
+    internship_duration = db.Column(db.String(50), nullable=True)
+    offer_status = db.Column(db.String(40), nullable=False, default='ISSUED')
+    offer_verified_at = db.Column(db.DateTime, nullable=True)
+
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), unique=True, nullable=True, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='SET NULL'), nullable=True, index=True)
+    internship_id = db.Column(db.Integer, db.ForeignKey('internships.id', ondelete='SET NULL'), nullable=True, index=True)
+    employee_id = db.Column(db.String(50), nullable=True, index=True)
+    login_user_id = db.Column(db.String(50), unique=True, nullable=True, index=True)
+
+    account_creation_status = db.Column(db.String(40), nullable=False, default='PENDING')  # PENDING, CREATED, ALREADY_REGISTERED
+    email_delivery_status = db.Column(db.String(40), nullable=False, default='PENDING')    # PENDING, SENT, FAILED
+    issuance_status = db.Column(db.String(50), nullable=False, default='OFFER_ISSUED_PENDING', index=True)
+    email_provider_id = db.Column(db.String(255), nullable=True)
+    email_retry_count = db.Column(db.Integer, default=0, nullable=False)
+    retry_history_json = db.Column(db.Text, nullable=True)
+
+    credentials_issued_at = db.Column(db.DateTime, nullable=True)
+    last_email_retry_at = db.Column(db.DateTime, nullable=True)
+    error_details = db.Column(db.Text, nullable=True)
+    issued_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    # Relationships
+    user = db.relationship('User', foreign_keys=[user_id], backref=db.backref('candidate_issuance', uselist=False))
+    student = db.relationship('Student', foreign_keys=[student_id])
+    internship = db.relationship('Internship', foreign_keys=[internship_id])
+    issuer = db.relationship('User', foreign_keys=[issued_by_id])
+    activation_tokens = db.relationship('AccountActivationToken', backref='issuance', lazy='dynamic', cascade='all, delete-orphan')
+
+    @property
+    def status_label(self):
+        return self.STATUS_LABELS.get(self.issuance_status, self.issuance_status)
+
+    @property
+    def retry_history(self):
+        if not self.retry_history_json:
+            return []
+        try:
+            parsed = json.loads(self.retry_history_json)
+            return parsed if isinstance(parsed, list) else []
+        except Exception:
+            return []
+
+    def record_email_attempt(self, outcome, admin_user=None, provider_id=None, error=None, is_retry=False):
+        """Append an auditable email delivery / retry entry without storing secrets or tokens."""
+        history = self.retry_history
+        entry = {
+            'timestamp': datetime.utcnow().isoformat() + 'Z',
+            'attempt': len(history) + 1,
+            'is_retry': bool(is_retry),
+            'status': str(outcome or 'UNKNOWN').upper(),
+            'triggered_by_id': admin_user.id if admin_user else None,
+            'triggered_by_name': (admin_user.full_name or admin_user.email) if admin_user else 'System',
+            'provider_id': provider_id,
+            'error': str(error)[:300] if error else None,
+        }
+        history.append(entry)
+        self.retry_history_json = json.dumps(history)
+        if is_retry:
+            self.email_retry_count = int(self.email_retry_count or 0) + 1
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'candidate_id': self.candidate_id,
+            'application_id': self.application_id,
+            'offer_letter_number': self.offer_letter_number,
+            'candidate_name': self.candidate_name,
+            'candidate_email': self.candidate_email,
+            'candidate_phone': self.candidate_phone,
+            'department': self.department,
+            'offered_role': self.offered_role,
+            'internship_duration': self.internship_duration,
+            'offer_status': self.offer_status,
+            'offer_verified_at': self.offer_verified_at.isoformat() if self.offer_verified_at else None,
+            'user_id': self.user_id,
+            'student_id': self.student_id,
+            'internship_id': self.internship_id,
+            'employee_id': self.employee_id,
+            'login_user_id': self.login_user_id,
+            'account_creation_status': self.account_creation_status,
+            'email_delivery_status': self.email_delivery_status,
+            'issuance_status': self.issuance_status,
+            'status_label': self.status_label,
+            'email_retry_count': int(self.email_retry_count or 0),
+            'retry_history': self.retry_history,
+            'issued_by_id': self.issued_by_id,
+            'issued_by_name': (self.issuer.full_name or self.issuer.email) if self.issuer else None,
+            'credentials_issued_at': self.credentials_issued_at.isoformat() if self.credentials_issued_at else None,
+            'last_email_retry_at': self.last_email_retry_at.isoformat() if self.last_email_retry_at else None,
+            'error_details': self.error_details,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f"<CandidateAccountIssuance candidate_id='{self.candidate_id}' status='{self.issuance_status}'>"
+
+
+class AccountActivationToken(db.Model):
+    """
+    Stores single-use, time-limited activation tokens as SHA-256 hashes.
+    Plaintext tokens are never persisted to the database or logs.
+    """
+    __tablename__ = 'account_activation_tokens'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    issuance_id = db.Column(db.Integer, db.ForeignKey('candidate_account_issuances.id', ondelete='CASCADE'), nullable=True, index=True)
+    token_hash = db.Column(db.String(128), unique=True, nullable=False, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    is_used = db.Column(db.Boolean, default=False, nullable=False)
+    used_at = db.Column(db.DateTime, nullable=True)
+    is_revoked = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    user = db.relationship('User', foreign_keys=[user_id], backref=db.backref('activation_tokens', lazy='dynamic', cascade='all, delete-orphan'))
+
+    @staticmethod
+    def hash_token(raw_token: str) -> str:
+        import hashlib
+        return hashlib.sha256(str(raw_token).encode('utf-8')).hexdigest()
+
+    @property
+    def is_expired(self) -> bool:
+        return datetime.utcnow() > self.expires_at
+
+    @property
+    def is_valid(self) -> bool:
+        return (not self.is_used) and (not self.is_revoked) and (not self.is_expired)
+
+    def __repr__(self):
+        return f"<AccountActivationToken id={self.id} user_id={self.user_id} used={self.is_used}>"
+
+
+class OnboardingEmailTemplate(db.Model):
+    """
+    Admin-editable onboarding email template for newly onboarded employees.
+    Stores subject and safe plain-text body with validated {{placeholder}} tokens.
+    """
+    __tablename__ = 'onboarding_email_templates'
+
+    id = db.Column(db.Integer, primary_key=True)
+    template_key = db.Column(db.String(64), unique=True, nullable=False, index=True, default='employee_onboarding')
+    name = db.Column(db.String(120), nullable=False, default='Employee Onboarding Email Template')
+    subject = db.Column(db.String(255), nullable=False)
+    body_template = db.Column(db.Text, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    updated_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    updated_by = db.relationship('User', foreign_keys=[updated_by_id])
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'template_key': self.template_key,
+            'name': self.name,
+            'subject': self.subject,
+            'body_template': self.body_template,
+            'is_active': self.is_active,
+            'updated_by_id': self.updated_by_id,
+            'updated_by_name': (self.updated_by.full_name or self.updated_by.email) if self.updated_by else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f"<OnboardingEmailTemplate key='{self.template_key}' updated_at={self.updated_at}>"
+
+
 

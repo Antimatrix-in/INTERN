@@ -164,8 +164,9 @@ class Config:
     ALLOWED_VIDEO_EXTENSIONS = {'mp4', 'mov', 'webm'}
     MAX_CONTENT_LENGTH = int(os.environ.get('MAX_CONTENT_LENGTH', 120 * 1024 * 1024)) # 120 MB
     
-    # Base URL
+    # Base URL & Timezone
     BASE_URL = os.environ.get('BASE_URL', 'http://localhost:5050')
+    APP_TIMEZONE = os.environ.get('APP_TIMEZONE', 'UTC')
 
     # Security & Session Management
     SESSION_COOKIE_NAME = os.environ.get('SESSION_COOKIE_NAME', 'anti_matrix_session')
@@ -190,4 +191,43 @@ class Config:
     # Primary Administrator Configuration
     ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@antimatrix.ai').strip()
     ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', 'Admin@AntiMatrix2026!')
+
+    # Cashfree Payment Gateway Settings
+    CASHFREE_APP_ID = os.environ.get('CASHFREE_APP_ID', '').strip()
+    CASHFREE_SECRET_KEY = os.environ.get('CASHFREE_SECRET_KEY', '').strip()
+    CASHFREE_ENV = os.environ.get('CASHFREE_ENV', 'TEST').strip().upper()  # 'TEST' (sandbox) or 'PROD' (production)
+    CASHFREE_API_VERSION = os.environ.get('CASHFREE_API_VERSION', '2023-08-01').strip()
+    CASHFREE_WEBHOOK_SECRET = os.environ.get('CASHFREE_WEBHOOK_SECRET', '').strip()
+
+    # Post-Internship Completion Fee Configuration (default ₹1 for testing)
+    COMPLETION_FEE_1_MONTH = float(os.environ.get('COMPLETION_FEE_1_MONTH', '1.0'))
+    COMPLETION_FEE_3_MONTH = float(os.environ.get('COMPLETION_FEE_3_MONTH', '1.0'))
+
+    # Two-Application Payment Architecture: Anti-Matrix External Payment Handoff
+    EXTERNAL_PAYMENT_SECRET = os.environ.get('EXTERNAL_PAYMENT_SECRET', 'antimatrix-ext-pay-secret-2026-production-v1').strip()
+    MAIN_WEBSITE_PAYMENT_URL = os.environ.get('MAIN_WEBSITE_PAYMENT_URL', 'https://antimatrix.co.in/payment/internship').strip()
+    EXTERNAL_HANDOFF_EXPIRY_MINUTES = int(os.environ.get('EXTERNAL_HANDOFF_EXPIRY_MINUTES', '10'))
+    ALLOWLISTED_RETURN_URL = os.environ.get('ALLOWLISTED_RETURN_URL', 'https://intern.antimatrix.co.in/documents').strip()
+
+    # Assessment Site Integration (Server-to-Server API Client)
+    ASSESSMENT_SITE_URL = os.environ.get('ASSESSMENT_SITE_URL', 'https://assessment.antimatrix.co.in').rstrip('/')
+    ASSESSMENT_API_KEY = os.environ.get('ASSESSMENT_API_KEY', '').strip()
+    ASSESSMENT_SYNC_SECRET = os.environ.get('ASSESSMENT_SYNC_SECRET', '').strip()
+    ASSESSMENT_API_TIMEOUT = int(os.environ.get('ASSESSMENT_API_TIMEOUT', '10'))
+    ASSESSMENT_OFFER_CANDIDATES_ENDPOINT = os.environ.get('ASSESSMENT_OFFER_CANDIDATES_ENDPOINT', '/api/v1/offer-issued-candidates').strip()
+
+    # Onboarding Email Delivery & Activation Link Settings
+    BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '').strip()
+    BREVO_SENDER_EMAIL = os.environ.get('BREVO_SENDER_EMAIL', os.environ.get('SENDER_EMAIL', 'info@antimatrix.co.in')).strip()
+    BREVO_SENDER_NAME = os.environ.get('BREVO_SENDER_NAME', 'Anti-Matrix').strip()
+    SMTP_SERVER = os.environ.get('SMTP_SERVER', '').strip()
+    _smtp_port_raw = str(os.environ.get('SMTP_PORT', '587')).strip()
+    SMTP_PORT = int(_smtp_port_raw) if _smtp_port_raw.isdigit() else 587
+    SMTP_USER = os.environ.get('SMTP_USER', '').strip()
+    SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '').strip()
+    SUPPORT_EMAIL = os.environ.get('SUPPORT_EMAIL', os.environ.get('BREVO_SENDER_EMAIL', 'info@antimatrix.co.in')).strip()
+    COMPANY_WEBSITE = os.environ.get('COMPANY_WEBSITE', 'https://antimatrix.co.in').strip()
+    INTERNSHIP_PORTAL_URL = os.environ.get('INTERNSHIP_PORTAL_URL', 'https://intern.antimatrix.co.in').rstrip('/')
+    ACTIVATION_TOKEN_EXPIRY_HOURS = int(os.environ.get('ACTIVATION_TOKEN_EXPIRY_HOURS', '48'))
+    MAIL_SUPPRESS_SEND = os.environ.get('MAIL_SUPPRESS_SEND', 'false').strip().lower() in ('1', 'true', 'yes')
 

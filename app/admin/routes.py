@@ -12,7 +12,7 @@ from app.models import (
     User, Student, Internship, Project, ProjectAssignment, ProjectWeek, ProjectTask,
     WeeklyMilestone, WeeklyTask, WeeklySubmission, Meeting, Notification,
     AuditLog, Application, Payment, College, Department, InternshipPlan, Evaluation,
-    TaskImportHistory, Employee
+    TaskImportHistory, Employee, CandidateAccountIssuance
 )
 from app.services.mentor_service import get_approved_mentors, is_approved_mentor, APPROVED_MENTOR_EMAILS
 
@@ -59,6 +59,7 @@ def require_admin():
     # 1. Any session established through employee authentication is strictly denied
     if session.get('auth_realm') == 'employee':
         if (request.path.startswith('/admin/upload-tasks') or 
+            request.path.startswith('/admin/api/') or
             request.is_json or 
             'application/json' in request.headers.get('Accept', '') or 
             request.headers.get('X-Requested-With') == 'XMLHttpRequest'):
@@ -74,6 +75,7 @@ def require_admin():
     # 2. Reject if user does not have administrator or staff privileges
     if not current_user.is_admin_or_staff:
         if (request.path.startswith('/admin/upload-tasks') or 
+            request.path.startswith('/admin/api/') or
             request.is_json or 
             'application/json' in request.headers.get('Accept', '') or 
             request.headers.get('X-Requested-With') == 'XMLHttpRequest'):
@@ -271,16 +273,40 @@ def api_application_lookup(app_id):
 def employees_list():
     query = request.args.get('q', '').strip()
     duration = request.args.get('duration', '').strip()
+    status_filter = request.args.get('status', '').strip().lower()
+    department_filter = request.args.get('department', '').strip()
+    project_status_filter = request.args.get('project_status', '').strip().lower()
+    progress_filter = request.args.get('progress', '').strip()
+    page = max(1, request.args.get('page', 1, type=int) or 1)
+    per_page = min(100, max(5, request.args.get('per_page', 25, type=int) or 25))
 
-    # Query active employees with an active internship with eager-loaded user, college, and department
-    students_query = Student.query.options(
+    non_employee_roles = ['super_admin', 'admin', 'mentor', 'hr', 'evaluator']
+
+    # Base employee query strictly excluding admin/mentor/staff accounts
+    base_emp_query = Student.query.options(
         joinedload(Student.user),
         joinedload(Student.college),
         joinedload(Student.department)
     ).join(User, Student.user_id == User.id)\
+        .filter(
+            User.is_active == True,
+            User.role.notin_(non_employee_roles)
+        )
+
+    students_query = base_emp_query\
         .join(Internship, Internship.student_id == Student.id)\
-        .join(InternshipPlan, Internship.plan_id == InternshipPlan.id)\
-        .filter(User.is_active == True, Internship.status == 'ACTIVE')
+        .outerjoin(InternshipPlan, Internship.plan_id == InternshipPlan.id)
+
+    if status_filter == 'active':
+        students_query = students_query.filter(Internship.status == 'ACTIVE')
+    elif status_filter == 'completed':
+        students_query = students_query.filter(Internship.status == 'COMPLETED')
+    elif status_filter == 'on_hold':
+        students_query = students_query.filter(Internship.status == 'ON_HOLD')
+    elif status_filter == 'awaiting_allocation':
+        students_query = students_query.filter(Internship.allocation_status == 'AWAITING_ALLOCATION')
+    else:
+        students_query = students_query.filter(Internship.status.in_(['ACTIVE', 'COMPLETED', 'ON_HOLD']))
 
     if duration in ['1', '3']:
         students_query = students_query.filter(InternshipPlan.duration_months == int(duration))
@@ -293,6 +319,8 @@ def employees_list():
                 db.or_(
                     User.full_name.ilike(search),
                     User.email.ilike(search),
+                    User.login_user_id.ilike(search),
+                    User.employee_id.ilike(search),
                     Student.student_uid.ilike(search),
                     Student.roll_number.ilike(search),
                     College.name.ilike(search),
@@ -300,81 +328,302 @@ def employees_list():
                 )
             )
 
-    students = students_query.order_by(Student.id.desc()).all()
+    all_matching_students = students_query.order_by(Student.id.desc()).all()
 
-    # Preload active internships, active assignments, and applications in batch to eliminate N+1 queries
-    if students:
-        student_ids = [s.id for s in students]
-        
-        # 1. Batch load active internships with plan
+    # Deduplicate in case a student has multiple applications joined
+    seen_sids = set()
+    unique_students = []
+    for s in all_matching_students:
+        if s.id not in seen_sids:
+            seen_sids.add(s.id)
+            unique_students.append(s)
+
+    # Batch-load internships, assignments, milestones, payments, applications, and issuances
+    from app.models import CandidateAccountIssuance, WeeklyMilestone
+    from app.services.problem_allocation_service import ProblemAllocationService
+
+    department_options = set()
+    if unique_students:
+        student_ids = [s.id for s in unique_students]
         internships = Internship.query.options(
-            joinedload(Internship.plan)
+            joinedload(Internship.plan),
+            joinedload(Internship.mentor),
         ).filter(
             Internship.student_id.in_(student_ids),
-            Internship.status == 'ACTIVE'
+            Internship.status.in_(['ACTIVE', 'COMPLETED', 'ON_HOLD'])
         ).order_by(Internship.id.desc()).all()
-        
+
         internship_map = {}
         for intern in internships:
             if intern.student_id not in internship_map:
                 internship_map[intern.student_id] = intern
-        
-        # 2. Batch load active assignments with project for these internships
+
         internship_ids = [intern.id for intern in internship_map.values()]
+        issuances = CandidateAccountIssuance.query.filter(
+            CandidateAccountIssuance.student_id.in_(student_ids)
+        ).all()
+        issuance_by_student = {c.student_id: c for c in issuances}
+
+        assignment_map = {}
+        milestones_by_assign = {}
+        payment_map = {}
         if internship_ids:
             assignments = ProjectAssignment.query.options(
                 joinedload(ProjectAssignment.project)
             ).filter(
-                ProjectAssignment.internship_id.in_(internship_ids)
+                ProjectAssignment.internship_id.in_(internship_ids),
+                ProjectAssignment.status != 'REASSIGNED',
+                db.or_(ProjectAssignment.is_active == True, ProjectAssignment.is_active.is_(None)),
             ).order_by(ProjectAssignment.id.desc()).all()
-            
-            assignment_map = {}
+
             for assign in assignments:
                 if assign.internship_id not in assignment_map:
                     assignment_map[assign.internship_id] = assign
-            
+
+            assign_ids = [a.id for a in assignment_map.values()]
+            if assign_ids:
+                all_milestones = WeeklyMilestone.query.filter(
+                    WeeklyMilestone.assignment_id.in_(assign_ids)
+                ).all()
+                for m in all_milestones:
+                    milestones_by_assign.setdefault(m.assignment_id, []).append(m)
+
+            payments = Payment.query.filter(
+                Payment.internship_id.in_(internship_ids)
+            ).order_by(Payment.id.desc()).all()
+            for p in payments:
+                if p.internship_id not in payment_map:
+                    payment_map[p.internship_id] = p
+
             for intern in internship_map.values():
-                intern._preloaded_active_assignment = assignment_map.get(intern.id)
-        
-        # 3. Batch load applications for these students
+                assign = assignment_map.get(intern.id)
+                intern._preloaded_active_assignment = assign
+                intern._preloaded_latest_payment = payment_map.get(intern.id)
+                ms = milestones_by_assign.get(assign.id, []) if assign else []
+                completed_ms = sum(1 for m in ms if m.status in ['COMPLETED', 'APPROVED'])
+                total_ms = len(ms)
+                intern._completed_milestones = completed_ms
+                intern._total_milestones = total_ms
+                intern._calc_progress = int((completed_ms / total_ms) * 100) if total_ms else (intern.progress_percent or 0)
+                intern._work_started = ProblemAllocationService.has_work_started(assign) if assign else False
+
         applications = Application.query.filter(
             Application.student_id.in_(student_ids)
         ).order_by(Application.id.desc()).all()
-        
         app_map = {}
-        for app in applications:
-            if app.student_id not in app_map:
-                app_map[app.student_id] = app
-        
-        for s in students:
+        for app_rec in applications:
+            if app_rec.student_id not in app_map:
+                app_map[app_rec.student_id] = app_rec
+
+        for s in unique_students:
             s._preloaded_active_internship = internship_map.get(s.id)
             s._preloaded_application = app_map.get(s.id)
+            s._issuance_rec = issuance_by_student.get(s.id)
+            intern = s._preloaded_active_internship
+            dom = (
+                (intern.domain if intern and intern.domain else None)
+                or (s._issuance_rec.department if s._issuance_rec and s._issuance_rec.department else None)
+                or (s._preloaded_application.applied_role if s._preloaded_application and s._preloaded_application.applied_role else None)
+                or (s.department.name if s.department else None)
+                or 'General'
+            )
+            s._domain_label = dom
+            s._role_label = (
+                (s._issuance_rec.offered_role if s._issuance_rec and s._issuance_rec.offered_role else None)
+                or (s._preloaded_application.applied_role if s._preloaded_application and s._preloaded_application.applied_role else None)
+                or ('3-Month Professional Intern' if (intern and intern.effective_duration_months == 3) else '1-Month Project Intern')
+            )
+            department_options.add(dom)
 
-    # Consolidated badge count metrics for active employees (1 query instead of 2)
-    counts_by_duration = dict(
-        db.session.query(
-            InternshipPlan.duration_months,
-            db.func.count(Student.id)
-        ).join(User, Student.user_id == User.id)\
-         .join(Internship, Internship.student_id == Student.id)\
-         .join(InternshipPlan, Internship.plan_id == InternshipPlan.id)\
-         .filter(User.is_active == True, Internship.status == 'ACTIVE')\
-         .group_by(InternshipPlan.duration_months).all()
-    )
+    # Apply secondary filters (department, project assignment status, progress range)
+    filtered_students = []
+    for s in unique_students:
+        intern = s._preloaded_active_internship
+        assign = intern._preloaded_active_assignment if intern else None
+        pct = getattr(intern, '_calc_progress', 0) if intern else 0
 
-    count_1m = counts_by_duration.get(1, 0)
-    count_3m = counts_by_duration.get(3, 0)
-    count_all = count_1m + count_3m
+        if department_filter and (s._domain_label or '').lower() != department_filter.lower():
+            continue
+        if project_status_filter == 'assigned' and not assign:
+            continue
+        if project_status_filter == 'unassigned' and assign:
+            continue
+        if progress_filter == '0' and pct != 0:
+            continue
+        if progress_filter == '1-49' and not (1 <= pct <= 49):
+            continue
+        if progress_filter == '50-99' and not (50 <= pct <= 99):
+            continue
+        if progress_filter == '100' and pct < 100:
+            continue
+        filtered_students.append(s)
+
+    total_filtered = len(filtered_students)
+    total_pages = max(1, (total_filtered + per_page - 1) // per_page)
+    page = min(page, total_pages)
+    paginated_students = filtered_students[(page - 1) * per_page: page * per_page]
+
+    # Global authoritative summary metrics across non-admin/mentor employees
+    all_emp_rows = db.session.query(
+        Student, Internship, InternshipPlan
+    ).join(User, Student.user_id == User.id)\
+     .join(Internship, Internship.student_id == Student.id)\
+     .outerjoin(InternshipPlan, Internship.plan_id == InternshipPlan.id)\
+     .filter(
+         User.is_active == True,
+         User.role.notin_(non_employee_roles),
+         Internship.status.in_(['ACTIVE', 'COMPLETED', 'ON_HOLD'])
+     ).all()
+
+    count_1m = 0
+    count_3m = 0
+    count_active = 0
+    count_completed = 0
+    count_without_projects = 0
+    legacy_exception_students = []
+
+    emp_intern_ids = [i.id for _, i, _ in all_emp_rows]
+    assigned_intern_ids = set()
+    if emp_intern_ids:
+        assigned_intern_ids = {
+            r[0] for r in db.session.query(ProjectAssignment.internship_id).filter(
+                ProjectAssignment.internship_id.in_(emp_intern_ids),
+                ProjectAssignment.status != 'REASSIGNED',
+                db.or_(ProjectAssignment.is_active == True, ProjectAssignment.is_active.is_(None)),
+            ).distinct().all()
+        }
+
+    seen_emp_summary = set()
+    for s_row, i_row, p_row in all_emp_rows:
+        if s_row.id in seen_emp_summary:
+            continue
+        seen_emp_summary.add(s_row.id)
+        dur = p_row.duration_months if (p_row and p_row.duration_months in (1, 3)) else None
+        if dur == 1:
+            count_1m += 1
+        elif dur == 3:
+            count_3m += 1
+        else:
+            legacy_exception_students.append((s_row, i_row))
+        if i_row.status == 'ACTIVE':
+            count_active += 1
+        elif i_row.status == 'COMPLETED':
+            count_completed += 1
+        if i_row.id not in assigned_intern_ids:
+            count_without_projects += 1
+
+    total_employees = count_1m + count_3m
+
+    # Preload eligible active projects for safe quick-assign/reassign dropdowns
+    active_projects_1m = Project.query.filter_by(duration_months=1, is_active=True).filter(
+        db.or_(Project.is_archived == False, Project.is_archived.is_(None))
+    ).order_by(Project.project_code.asc()).all()
+    active_projects_3m = Project.query.filter_by(duration_months=3, is_active=True).filter(
+        db.or_(Project.is_archived == False, Project.is_archived.is_(None))
+    ).order_by(Project.project_code.asc()).all()
 
     return render_template(
         'admin/employees.html',
-        students=students,
+        students=paginated_students,
         search_query=query,
         current_duration=duration,
+        current_status=status_filter,
+        current_department=department_filter,
+        current_project_status=project_status_filter,
+        current_progress=progress_filter,
+        department_options=sorted(department_options),
         count_1m=count_1m,
         count_3m=count_3m,
-        count_all=count_all
+        count_all=total_employees,
+        total_employees=total_employees,
+        count_active=count_active,
+        count_completed=count_completed,
+        count_without_projects=count_without_projects,
+        legacy_exception_students=legacy_exception_students,
+        active_projects_1m=active_projects_1m,
+        active_projects_3m=active_projects_3m,
+        page=page,
+        per_page=per_page,
+        total_filtered=total_filtered,
+        total_pages=total_pages,
     )
+
+
+@admin_bp.route('/employees/<int:student_id>/reassign-project', methods=['POST'])
+@login_required
+def reassign_employee_project(student_id):
+    require_admin_role()
+    from app.services.problem_allocation_service import ProblemAllocationService
+
+    student = Student.query.get_or_404(student_id)
+    internship = student.active_internship
+    if not internship:
+        flash('Employee has no active internship record.', 'danger')
+        return redirect(url_for('admin.employees_list'))
+
+    project_id = request.form.get('project_id', type=int)
+    reason = request.form.get('reason', '').strip()
+    force_if_started = request.form.get('force_if_started', '').lower() in ('true', '1', 'yes', 'on')
+    manual_override = request.form.get('manual_override', '').lower() in ('true', '1', 'yes', 'on')
+    override_reason = request.form.get('override_reason', '').strip()
+
+    if not project_id:
+        flash('Please select a target project.', 'danger')
+        return redirect(request.referrer or url_for('admin.employees_list'))
+
+    new_project = Project.query.get_or_404(project_id)
+    try:
+        assignment = ProblemAllocationService.reassign_internship_project(
+            internship=internship,
+            new_project=new_project,
+            admin_user=current_user,
+            reason=reason,
+            force_if_started=force_if_started,
+            manual_override=manual_override,
+            override_reason=override_reason,
+        )
+        db.session.commit()
+        flash(
+            f'Project {new_project.project_code} assigned to {student.user.full_name} safely (previous records preserved).',
+            'success'
+        )
+    except ValueError as ve:
+        db.session.rollback()
+        flash(str(ve), 'danger')
+    except Exception as exc:
+        db.session.rollback()
+        logger.exception("Error reassigning project for student %s", student_id)
+        flash(f'Reassignment failed: {str(exc)}', 'danger')
+
+    return redirect(request.referrer or url_for('admin.employees_list'))
+
+
+@admin_bp.route('/employees/<int:student_id>/auto-allocate', methods=['POST'])
+@login_required
+def auto_allocate_employee_project(student_id):
+    require_admin_role()
+    from app.services.problem_allocation_service import ProblemAllocationService
+
+    student = Student.query.get_or_404(student_id)
+    internship = student.active_internship
+    if not internship:
+        flash('Employee has no active internship.', 'danger')
+        return redirect(request.referrer or url_for('admin.employees_list'))
+
+    assignment, err = ProblemAllocationService.allocate_for_internship(
+        internship=internship,
+        assigned_by_user=current_user,
+        allow_controlled_reuse=True,
+        require_tasks=True,
+    )
+    if assignment:
+        db.session.commit()
+        flash(f'Automatically allocated {assignment.project.project_code} ({assignment.project.title}) to {student.user.full_name}.', 'success')
+    else:
+        db.session.commit()
+        flash(err or 'No eligible project found for automatic allocation.', 'warning')
+
+    return redirect(request.referrer or url_for('admin.employees_list'))
 
 
 @admin_bp.route('/employees/<int:student_id>')
@@ -392,6 +641,7 @@ def employee_detail(student_id):
     approved_mentor_ids = {m.id for m in approved_mentors}
     all_staff = User.query.filter(User.role.in_(['super_admin', 'admin', 'evaluator'])).all()
     staff_members = all_staff + approved_mentors
+    issuance = CandidateAccountIssuance.query.filter_by(user_id=student.user_id).first() if student.user_id else None
 
     return render_template(
         'admin/student_detail.html',
@@ -402,7 +652,8 @@ def employee_detail(student_id):
         meetings=meetings,
         submissions=submissions,
         staff_members=staff_members,
-        approved_mentors=approved_mentors
+        approved_mentors=approved_mentors,
+        issuance=issuance
     )
 
 
@@ -429,6 +680,126 @@ def assign_mentor(student_id):
     db.session.commit()
     flash(f'Assigned technical mentor successfully updated to {mentor.full_name}.', 'success')
     return redirect(url_for('admin.employee_detail', student_id=student.id))
+
+
+# ─── Internship Completion Approval & Document Management ─────────────────────
+
+@admin_bp.route('/internship/<int:internship_id>/approve-completion', methods=['POST'])
+@login_required
+def approve_internship_completion(internship_id):
+    """
+    Explicit Administrator Action: Approves internship completion.
+    Only after this explicit approval will the post-internship verification fee (₹1)
+    and checkout option become accessible to the student.
+    """
+    require_admin_role()
+    internship = Internship.query.get_or_404(internship_id)
+    student = internship.student
+
+    # Verify requirements are met
+    if not internship.is_requirements_completed:
+        flash(
+            f'Cannot approve completion: {student.user.full_name} has not finished all project milestones '
+            f'(current progress: {internship.progress_percent}%).',
+            'warning'
+        )
+        return redirect(url_for('admin.employee_detail', student_id=student.id))
+
+    notes = request.form.get('notes', '').strip()
+    internship.admin_approval_status = 'APPROVED'
+    internship.completion_approved_at = datetime.utcnow()
+    internship.completion_approved_by = current_user.id
+    internship.completion_notes = notes or 'Internship completion officially approved by administration.'
+    internship.status = 'COMPLETED'
+
+    fee_amount = internship.completion_fee
+    notif = Notification(
+        user_id=student.user.id,
+        title='Internship Completion Approved! 🎉',
+        message=(
+            f'Congratulations! Your internship completion has been formally approved by {current_user.full_name}. '
+            f'Please complete the verification fee (₹{fee_amount:.2f}) on your student dashboard to unlock and download '
+            f'your verified completion certificate and credentials.'
+        ),
+        type='SUCCESS',
+        link=url_for('student.dashboard')
+    )
+    db.session.add(notif)
+    db.session.commit()
+
+    flash(
+        f'Internship completion successfully APPROVED for {student.user.full_name}. '
+        f'The student can now proceed with the ₹{fee_amount:.2f} verification payment.',
+        'success'
+    )
+    return redirect(url_for('admin.employee_detail', student_id=student.id))
+
+
+@admin_bp.route('/internship/<int:internship_id>/revoke-completion', methods=['POST'])
+@login_required
+def revoke_internship_completion(internship_id):
+    """
+    Revokes internship completion approval if payment has not yet been completed.
+    Locks the payment gateway option on the student dashboard.
+    """
+    require_admin_role()
+    internship = Internship.query.get_or_404(internship_id)
+    student = internship.student
+
+    if internship.is_payment_verified:
+        flash(
+            f'Cannot revoke completion: {student.user.full_name} has already completed payment and credentials '
+            f'have been unlocked.',
+            'danger'
+        )
+        return redirect(url_for('admin.employee_detail', student_id=student.id))
+
+    internship.admin_approval_status = 'PENDING'
+    internship.completion_approved_at = None
+    internship.completion_approved_by = None
+    internship.completion_notes = request.form.get('notes', '').strip() or 'Completion approval revoked by administrator.'
+    db.session.commit()
+
+    flash(f'Completion approval revoked for {student.user.full_name}. Payment is now locked.', 'info')
+    return redirect(url_for('admin.employee_detail', student_id=student.id))
+
+
+@admin_bp.route('/employees/<int:student_id>/documents/<doc_type>')
+@login_required
+def admin_download_document(student_id, doc_type):
+    """
+    Admin document inspection/download route:
+    Allows administrators to preview or download generated completion certificates and experience letters.
+    """
+    require_admin_role()
+    student = Student.query.get_or_404(student_id)
+    internship = student.active_internship
+
+    if not internship:
+        flash('No internship record found for this employee.', 'warning')
+        return redirect(url_for('admin.employee_detail', student_id=student.id))
+
+    doc_type_upper = doc_type.upper()
+    if doc_type_upper not in ['CERTIFICATE', 'EXPERIENCE_LETTER']:
+        abort(404)
+
+    if doc_type_upper == 'EXPERIENCE_LETTER' and (not internship.plan or internship.plan.duration_months < 3):
+        flash('Experience Letter is only applicable for the 3-Month Internship Track.', 'warning')
+        return redirect(url_for('admin.employee_detail', student_id=student.id))
+
+    from app.services.document_service import DocumentService
+    doc_info = DocumentService.get_document_file_path(doc_type_upper, student, internship)
+    if not doc_info:
+        flash('Document could not be located or generated.', 'danger')
+        return redirect(url_for('admin.employee_detail', student_id=student.id))
+
+    file_path, mimetype, download_name = doc_info
+    return send_file(
+        file_path,
+        as_attachment=True,
+        download_name=download_name,
+        mimetype=mimetype
+    )
 
 
 # ─── Delete All Employees ─────────────────────────────────────────────────────
@@ -543,6 +914,267 @@ def delete_all_employees():
     return redirect(url_for('admin.employees_list'))
 
 
+# ─── Assessment Site Offer-Issued Candidates Integration ──────────────────────
+
+@admin_bp.route('/api/assessment-candidates', methods=['GET'])
+@login_required
+def api_assessment_candidates():
+    """
+    Server-side endpoint fetching verified offer-issued candidates from the Assessment Site,
+    enriched with Internship Portal account creation & credential email status.
+    """
+    from app.services.assessment_client import AssessmentSiteClient
+    from app.services.candidate_onboarding_service import CandidateOnboardingService
+
+    page = request.args.get('page', 1, type=int) or 1
+    per_page = request.args.get('per_page', 15, type=int) or 15
+    search = request.args.get('search', '').strip()
+    account_status = request.args.get('account_status', '').strip().lower()
+    offer_status = request.args.get('offer_status', '').strip().lower()
+
+    tracked_issuances = [
+        r.to_dict()
+        for r in CandidateAccountIssuance.query.order_by(CandidateAccountIssuance.updated_at.desc()).limit(50).all()
+    ]
+
+    # Strictly return only verified offer-issued candidates
+    if offer_status and offer_status not in ('', 'all', 'issued'):
+        return jsonify({
+            'success': True,
+            'candidates': [],
+            'pagination': {'page': 1, 'per_page': per_page, 'total': 0, 'pages': 1},
+            'tracked_issuances': tracked_issuances,
+        }), 200
+
+    res = AssessmentSiteClient.fetch_offer_issued_candidates(
+        page=page,
+        per_page=per_page,
+        search=search,
+    )
+    if not res.get('success'):
+        return jsonify({
+            'success': False,
+            'error': res.get('error', 'Failed to fetch candidates from Assessment Site.'),
+            'error_code': res.get('error_code', 'UPSTREAM_ERROR'),
+            'candidates': [],
+            'tracked_issuances': tracked_issuances,
+        }), res.get('status_code', 502)
+
+    enriched = CandidateOnboardingService.enrich_candidates_with_portal_status(
+        res.get('candidates', []),
+        account_filter=account_status,
+    )
+
+    return jsonify({
+        'success': True,
+        'candidates': enriched,
+        'pagination': res.get('pagination', {'page': page, 'per_page': per_page, 'total': len(enriched), 'pages': 1}),
+        'tracked_issuances': tracked_issuances,
+    }), 200
+
+
+@admin_bp.route('/api/assessment-candidates/<candidate_id>/issue-credentials', methods=['POST'])
+@login_required
+def api_issue_assessment_candidate_credentials(candidate_id):
+    """
+    Idempotently create an Internship Portal account and send an onboarding activation email
+    after revalidating offer issuance on the Assessment Site.
+    """
+    from app.services.candidate_onboarding_service import CandidateOnboardingService
+
+    res = CandidateOnboardingService.issue_credentials(
+        candidate_id=candidate_id,
+        admin_user=current_user,
+        raw_ip=request.remote_addr,
+    )
+    status_code = int(res.get('status_code', 200 if res.get('success') else 400))
+    return jsonify(res), status_code
+
+
+@admin_bp.route('/api/assessment-candidates/<candidate_id>/retry-email', methods=['POST'])
+@login_required
+def api_retry_assessment_candidate_email(candidate_id):
+    """
+    Safely retry sending the onboarding activation email for an existing account
+    when initial email delivery failed, without creating a duplicate account.
+    """
+    from app.services.candidate_onboarding_service import CandidateOnboardingService
+
+    res = CandidateOnboardingService.retry_activation_email(
+        candidate_id=candidate_id,
+        admin_user=current_user,
+        raw_ip=request.remote_addr,
+    )
+    status_code = int(res.get('status_code', 200 if res.get('success') else 400))
+    return jsonify(res), status_code
+
+
+# ─── Admin Onboarding Email Template Management ───────────────────────────────
+
+def _require_onboarding_template_admin():
+    """Ensure only authorized admin roles (super_admin, admin, hr) can edit templates."""
+    if session.get('auth_realm') == 'employee' or not current_user.is_authenticated or current_user.role not in ('super_admin', 'admin', 'hr'):
+        if request.is_json or 'application/json' in request.headers.get('Accept', ''):
+            return jsonify({'success': False, 'error': 'Only authorized administrators can manage email templates.'}), 403
+        flash('Only authorized administrators can manage onboarding email templates.', 'danger')
+        abort(403)
+    return None
+
+
+@admin_bp.route('/templates', methods=['GET', 'POST'])
+@login_required
+def email_templates():
+    """Admin -> Templates: Employee Onboarding Email Template editor and preview."""
+    denied = _require_onboarding_template_admin()
+    if denied is not None:
+        return denied
+
+    from app.services.onboarding_email_service import OnboardingEmailService, SUPPORTED_PLACEHOLDERS
+
+    if request.method == 'POST':
+        template_name = request.form.get('template_name', 'Employee Onboarding Email Template')
+        subject = request.form.get('subject', '')
+        body_template = request.form.get('body_template', '')
+        action = request.form.get('action', 'save').strip().lower()
+
+        if action == 'restore_default':
+            ok, msg, tmpl = OnboardingEmailService.restore_default_template(
+                admin_user=current_user,
+                raw_ip=request.remote_addr,
+            )
+            flash(msg, 'success' if ok else 'danger')
+            return redirect(url_for('admin.email_templates'))
+
+        ok, msg, saved_tmpl = OnboardingEmailService.save_template(
+            subject=subject,
+            body_template=body_template,
+            template_name=template_name,
+            admin_user=current_user,
+            raw_ip=request.remote_addr,
+        )
+        if ok:
+            flash(msg, 'success')
+            return redirect(url_for('admin.email_templates'))
+
+        flash(msg, 'danger')
+        _, _, preview_data = OnboardingEmailService.preview_template()
+        draft_tmpl = OnboardingEmailService.get_active_template()
+        draft_tmpl['name'] = template_name
+        draft_tmpl['subject'] = subject
+        draft_tmpl['body_template'] = body_template
+        return render_template(
+            'admin/onboarding_templates.html',
+            template_data=draft_tmpl,
+            placeholders=SUPPORTED_PLACEHOLDERS,
+            preview=preview_data,
+        ), 400
+
+    active_tmpl = OnboardingEmailService.get_active_template()
+    _, _, preview_data = OnboardingEmailService.preview_template()
+    mcfg = OnboardingEmailService._get_mail_config()
+    provider_summary = {
+        'provider': 'Brevo API v3' if mcfg['brevo_api_key'] else ('SMTP Relay' if mcfg['smtp_server'] else 'Not Configured'),
+        'configured': bool(mcfg['brevo_api_key'] or (mcfg['smtp_server'] and mcfg['smtp_user'] and mcfg['smtp_password'])),
+        'sender_email': mcfg['sender_email'],
+    }
+    return render_template(
+        'admin/onboarding_templates.html',
+        template_data=active_tmpl,
+        placeholders=SUPPORTED_PLACEHOLDERS,
+        preview=preview_data,
+        provider_summary=provider_summary,
+    )
+
+
+@admin_bp.route('/templates/preview', methods=['POST'])
+@login_required
+def preview_email_template():
+    """AJAX live preview for Employee Onboarding Email Template without sending emails."""
+    denied = _require_onboarding_template_admin()
+    if denied is not None:
+        return denied
+
+    from app.services.onboarding_email_service import OnboardingEmailService
+
+    data = request.get_json(silent=True) or request.form
+    subject = data.get('subject', '')
+    body_template = data.get('body_template', '')
+
+    ok, err, preview_data = OnboardingEmailService.preview_template(
+        subject=subject,
+        body_template=body_template,
+    )
+    if not ok:
+        return jsonify({'success': False, 'error': err}), 400
+
+    return jsonify({'success': True, 'preview': preview_data}), 200
+
+
+@admin_bp.route('/templates/restore-default', methods=['POST'])
+@login_required
+def restore_default_email_template():
+    """Restore the built-in default Employee Onboarding Email Template."""
+    denied = _require_onboarding_template_admin()
+    if denied is not None:
+        return denied
+
+    from app.services.onboarding_email_service import OnboardingEmailService
+
+    ok, msg, restored = OnboardingEmailService.restore_default_template(
+        admin_user=current_user,
+        raw_ip=request.remote_addr,
+    )
+    if request.is_json or 'application/json' in request.headers.get('Accept', ''):
+        return jsonify({'success': ok, 'message': msg, 'template': restored}), 200
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(url_for('admin.email_templates'))
+
+
+@admin_bp.route('/templates/provider-status', methods=['GET'])
+@login_required
+def email_provider_status():
+    """Read-only check verifying configured email provider connectivity and active sender."""
+    denied = _require_onboarding_template_admin()
+    if denied is not None:
+        return denied
+
+    from app.services.onboarding_email_service import OnboardingEmailService
+    status = OnboardingEmailService.verify_provider_connection()
+    return jsonify({'success': bool(status.get('connected')), 'status': status}), (200 if status.get('connected') else 503)
+
+
+@admin_bp.route('/templates/send-test', methods=['POST'])
+@login_required
+def send_test_email_template():
+    """Send a safe sample test email to an admin-specified recipient address."""
+    denied = _require_onboarding_template_admin()
+    if denied is not None:
+        return denied
+
+    from app.services.onboarding_email_service import OnboardingEmailService
+
+    data = request.get_json(silent=True) or request.form
+    recipient_email = (data.get('recipient_email') or '').strip()
+    subject = data.get('subject')
+    body_template = data.get('body_template')
+
+    ok, msg, provider_id = OnboardingEmailService.send_test_email(
+        recipient_email=recipient_email,
+        subject=subject,
+        body_template=body_template,
+        admin_user=current_user,
+        raw_ip=request.remote_addr,
+    )
+    if not ok:
+        return jsonify({'success': False, 'error': msg}), 400
+
+    return jsonify({
+        'success': True,
+        'message': f'Test email accepted by provider for {recipient_email}.',
+        'provider_id': provider_id,
+    }), 200
+
+
 # ─── Create Employee ──────────────────────────────────────────────────────────
 
 @admin_bp.route('/employees/create', methods=['GET', 'POST'])
@@ -550,6 +1182,7 @@ def delete_all_employees():
 def create_employee():
     from app.services.career_integration import CareerIntegrationService
     plans = InternshipPlan.query.filter_by(is_active=True).all()
+    recent_issuances = CandidateAccountIssuance.query.order_by(CandidateAccountIssuance.updated_at.desc()).limit(50).all()
 
     if request.method == 'POST':
         application_no = request.form.get('application_no', '').strip().upper()
@@ -559,7 +1192,7 @@ def create_employee():
         app = CareerIntegrationService.get_application_by_id(application_no)
         if not app:
             flash(f'Application ID "{application_no}" not found in the system.', 'danger')
-            return render_template('admin/create_employee.html', plans=plans)
+            return render_template('admin/create_employee.html', plans=plans, recent_issuances=recent_issuances)
 
         is_valid, err_msg, err_code = CareerIntegrationService.validate_application_for_onboarding(app)
         if not is_valid:
@@ -567,7 +1200,7 @@ def create_employee():
                 flash(f'An employee account already exists for application {application_no}. Employee ID: {app.converted_employee_id}', 'warning')
             else:
                 flash(err_msg, 'danger')
-            return render_template('admin/create_employee.html', plans=plans)
+            return render_template('admin/create_employee.html', plans=plans, recent_issuances=recent_issuances)
 
         try:
             student, new_user, emp_id, temp_password, allocated_problem = CareerIntegrationService.create_or_link_employee_from_application(
@@ -582,6 +1215,7 @@ def create_employee():
             return render_template(
                 'admin/create_employee.html',
                 plans=plans,
+                recent_issuances=recent_issuances,
                 created=True,
                 created_employee_id=emp_id,
                 created_temp_password=temp_password,
@@ -597,7 +1231,7 @@ def create_employee():
             db.session.rollback()
             flash(f'Failed to create employee: {str(e)}', 'danger')
 
-    return render_template('admin/create_employee.html', plans=plans)
+    return render_template('admin/create_employee.html', plans=plans, recent_issuances=recent_issuances)
 
 
 # ─── Students (legacy alias) ──────────────────────────────────────────────────
@@ -621,11 +1255,27 @@ def student_detail(student_id):
 def projects_list():
     query = request.args.get('q', '').strip()
     duration = request.args.get('duration', '').strip()
+    domain_filter = request.args.get('domain', '').strip()
+    status_filter = request.args.get('status', '').strip().lower()
+    page = max(1, request.args.get('page', 1, type=int) or 1)
+    per_page = min(100, max(5, request.args.get('per_page', 25, type=int) or 25))
 
     projects_query = Project.query
 
+    if status_filter == 'archived':
+        projects_query = projects_query.filter(Project.is_archived == True)
+    elif status_filter == 'inactive':
+        projects_query = projects_query.filter(Project.is_active == False, db.or_(Project.is_archived == False, Project.is_archived.is_(None)))
+    elif status_filter == 'active':
+        projects_query = projects_query.filter(Project.is_active == True, db.or_(Project.is_archived == False, Project.is_archived.is_(None)))
+    else:
+        projects_query = projects_query.filter(db.or_(Project.is_archived == False, Project.is_archived.is_(None)))
+
     if duration in ['1', '3']:
         projects_query = projects_query.filter(Project.duration_months == int(duration))
+
+    if domain_filter:
+        projects_query = projects_query.filter(Project.domain.ilike(domain_filter))
 
     if query:
         search = f'%{query}%'
@@ -637,48 +1287,228 @@ def projects_list():
             )
         )
 
-    projects = projects_query.order_by(Project.id.desc()).all()
+    filtered_projects = projects_query.order_by(Project.id.desc()).all()
+    total_filtered = len(filtered_projects)
+    total_pages = max(1, (total_filtered + per_page - 1) // per_page)
+    page = min(page, total_pages)
+    projects = filtered_projects[(page - 1) * per_page: page * per_page]
 
-    # Preload active colleges count in a single batch query
-    if projects:
-        project_ids = [p.id for p in projects]
-        college_counts_query = db.session.query(
-            ProjectAssignment.project_id,
-            db.func.count(db.func.distinct(Student.college_id))
-        ).join(
-            Internship, Internship.id == ProjectAssignment.internship_id
-        ).join(
-            Student, Student.id == Internship.student_id
-        ).filter(
-            ProjectAssignment.project_id.in_(project_ids),
-            ProjectAssignment.status.in_(['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'REVISION_REQUIRED', 'UNDER_EVALUATION', 'ACTIVE']),
+    # Batch-load metrics across all projects cleanly
+    all_projects = Project.query.filter(db.or_(Project.is_archived == False, Project.is_archived.is_(None))).all()
+    all_project_ids = [p.id for p in all_projects]
+
+    college_counts_map = {}
+    total_assign_map = {}
+    active_assign_map = {}
+    completed_assign_map = {}
+    last_assigned_map = {}
+    weeks_count_map = {}
+    tasks_count_map = {}
+
+    if all_project_ids:
+        college_counts_map = dict(
+            db.session.query(
+                ProjectAssignment.project_id,
+                db.func.count(db.func.distinct(Student.college_id))
+            ).join(Internship, Internship.id == ProjectAssignment.internship_id)
+             .join(Student, Student.id == Internship.student_id)
+             .filter(
+                 ProjectAssignment.project_id.in_(all_project_ids),
+                 ProjectAssignment.status.in_(['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'REVISION_REQUIRED', 'UNDER_EVALUATION', 'ACTIVE']),
+                 db.or_(ProjectAssignment.is_active == True, ProjectAssignment.is_active.is_(None)),
+                 Internship.status == 'ACTIVE'
+             ).group_by(ProjectAssignment.project_id).all()
+        )
+
+        total_assign_map = dict(
+            db.session.query(
+                ProjectAssignment.project_id,
+                db.func.count(ProjectAssignment.id)
+            ).filter(ProjectAssignment.project_id.in_(all_project_ids))
+             .group_by(ProjectAssignment.project_id).all()
+        )
+
+        active_assign_map = dict(
+            db.session.query(
+                ProjectAssignment.project_id,
+                db.func.count(ProjectAssignment.id)
+            ).join(Internship, Internship.id == ProjectAssignment.internship_id)
+             .filter(
+                 ProjectAssignment.project_id.in_(all_project_ids),
+                 ProjectAssignment.status.in_(['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'REVISION_REQUIRED', 'UNDER_EVALUATION', 'ACTIVE']),
+                 db.or_(ProjectAssignment.is_active == True, ProjectAssignment.is_active.is_(None)),
+                 Internship.status == 'ACTIVE'
+             ).group_by(ProjectAssignment.project_id).all()
+        )
+
+        completed_assign_map = dict(
+            db.session.query(
+                ProjectAssignment.project_id,
+                db.func.count(ProjectAssignment.id)
+            ).filter(
+                ProjectAssignment.project_id.in_(all_project_ids),
+                ProjectAssignment.status.in_(['COMPLETED', 'PASSED'])
+            ).group_by(ProjectAssignment.project_id).all()
+        )
+
+        last_assigned_map = dict(
+            db.session.query(
+                ProjectAssignment.project_id,
+                db.func.max(ProjectAssignment.assigned_at)
+            ).filter(ProjectAssignment.project_id.in_(all_project_ids))
+             .group_by(ProjectAssignment.project_id).all()
+        )
+
+        weeks_count_map = dict(
+            db.session.query(
+                ProjectWeek.project_id,
+                db.func.count(ProjectWeek.id)
+            ).filter(ProjectWeek.project_id.in_(all_project_ids))
+             .group_by(ProjectWeek.project_id).all()
+        )
+
+        tasks_count_map = dict(
+            db.session.query(
+                ProjectWeek.project_id,
+                db.func.count(ProjectTask.id)
+            ).join(ProjectTask, ProjectTask.week_id == ProjectWeek.id)
+             .filter(ProjectWeek.project_id.in_(all_project_ids))
+             .group_by(ProjectWeek.project_id).all()
+        )
+
+    for p in projects:
+        p._preloaded_active_colleges_count = college_counts_map.get(p.id, 0)
+        p._preloaded_total_assignments = total_assign_map.get(p.id, 0)
+        p._preloaded_active_assignments = active_assign_map.get(p.id, 0)
+        p._preloaded_completed_assignments = completed_assign_map.get(p.id, 0)
+        p._preloaded_last_assigned_at = last_assigned_map.get(p.id)
+        p._preloaded_weeks_count = weeks_count_map.get(p.id, p.duration_weeks or (4 if p.duration_months == 1 else 12))
+        p._preloaded_tasks_count = tasks_count_map.get(p.id, 0)
+
+    count_all = len(all_projects)
+    count_1m = sum(1 for p in all_projects if p.duration_months == 1)
+    count_3m = sum(1 for p in all_projects if p.duration_months == 3)
+    count_never_assigned = sum(1 for p in all_projects if total_assign_map.get(p.id, 0) == 0)
+    count_currently_assigned = sum(1 for p in all_projects if active_assign_map.get(p.id, 0) > 0)
+    count_reused = sum(1 for p in all_projects if total_assign_map.get(p.id, 0) > 1 or active_assign_map.get(p.id, 0) > 1)
+    count_available = sum(1 for p in all_projects if p.is_active)
+
+    # Project Allocation Health vs active employees
+    non_employee_roles = ['super_admin', 'admin', 'mentor', 'hr', 'evaluator']
+    active_emp_rows = db.session.query(Internship.id, InternshipPlan.duration_months)\
+        .join(Student, Internship.student_id == Student.id)\
+        .join(User, Student.user_id == User.id)\
+        .join(InternshipPlan, Internship.plan_id == InternshipPlan.id)\
+        .filter(
+            User.is_active == True,
+            User.role.notin_(non_employee_roles),
             Internship.status == 'ACTIVE'
-        ).group_by(ProjectAssignment.project_id).all()
-        
-        counts_map = dict(college_counts_query)
-        for p in projects:
-            p._preloaded_active_colleges_count = counts_map.get(p.id, 0)
+        ).all()
+    emp_1m_demand = sum(1 for _, d in active_emp_rows if d == 1)
+    emp_3m_demand = sum(1 for _, d in active_emp_rows if d == 3)
+    active_1m_projects = sum(1 for p in all_projects if p.duration_months == 1 and p.is_active)
+    active_3m_projects = sum(1 for p in all_projects if p.duration_months == 3 and p.is_active)
+    awaiting_alloc_count = Internship.query.filter_by(allocation_status='AWAITING_ALLOCATION', status='ACTIVE').count()
 
-    # Consolidated count queries
-    counts_by_duration = dict(
-        db.session.query(
-            Project.duration_months,
-            db.func.count(Project.id)
-        ).group_by(Project.duration_months).all()
-    )
-    count_1m = counts_by_duration.get(1, 0)
-    count_3m = counts_by_duration.get(3, 0)
-    count_all = count_1m + count_3m
+    allocation_health = {
+        'emp_1m_demand': emp_1m_demand,
+        'emp_3m_demand': emp_3m_demand,
+        'active_1m_projects': active_1m_projects,
+        'active_3m_projects': active_3m_projects,
+        'awaiting_alloc_count': awaiting_alloc_count,
+        'low_1m_inventory': emp_1m_demand > active_1m_projects,
+        'low_3m_inventory': emp_3m_demand > active_3m_projects,
+    }
+    domain_options = sorted({p.domain for p in all_projects if p.domain})
 
     return render_template(
         'admin/projects.html',
         projects=projects,
         search_query=query,
         current_duration=duration,
+        current_domain=domain_filter,
+        current_status=status_filter,
+        domain_options=domain_options,
         count_1m=count_1m,
         count_3m=count_3m,
-        count_all=count_all
+        count_all=count_all,
+        count_never_assigned=count_never_assigned,
+        count_currently_assigned=count_currently_assigned,
+        count_reused=count_reused,
+        count_available=count_available,
+        allocation_health=allocation_health,
+        page=page,
+        per_page=per_page,
+        total_filtered=total_filtered,
+        total_pages=total_pages,
     )
+
+
+@admin_bp.route('/projects/<int:project_id>')
+@login_required
+def project_detail(project_id):
+    project = Project.query.get_or_404(project_id)
+    weeks = project.project_weeks.order_by(ProjectWeek.week_number.asc()).all()
+    all_assignments = project.assignments.order_by(ProjectAssignment.assigned_at.desc()).all()
+    active_assignments = [
+        a for a in all_assignments
+        if a.status in ['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'REVISION_REQUIRED', 'UNDER_EVALUATION', 'ACTIVE']
+        and a.internship and a.internship.status == 'ACTIVE'
+    ]
+    return render_template(
+        'admin/project_detail.html',
+        project=project,
+        weeks=weeks,
+        active_assignments=active_assignments,
+        allocation_history=all_assignments,
+    )
+
+
+@admin_bp.route('/projects/<int:project_id>/archive', methods=['POST'])
+@login_required
+def archive_project(project_id):
+    require_admin_role()
+    project = Project.query.get_or_404(project_id)
+    project.is_archived = not getattr(project, 'is_archived', False)
+    if project.is_archived:
+        project.is_active = False
+        action_label = 'ARCHIVE_PROJECT'
+        msg = f'Project "{project.project_code}" has been archived safely (existing employee assignments preserved).'
+    else:
+        project.is_active = True
+        action_label = 'UNARCHIVE_PROJECT'
+        msg = f'Project "{project.project_code}" has been restored to Active inventory.'
+
+    db.session.add(AuditLog(
+        actor_id=current_user.id,
+        actor_role=current_user.role,
+        action=action_label,
+        target_entity='projects',
+        target_id=str(project.id),
+        details_json=json.dumps({'project_code': project.project_code, 'is_archived': project.is_archived}),
+    ))
+    db.session.commit()
+    flash(msg, 'info')
+    return redirect(request.referrer or url_for('admin.projects_list'))
+
+
+@admin_bp.route('/projects/<int:project_id>/delete', methods=['POST'])
+@login_required
+def delete_project(project_id):
+    require_admin_role()
+    project = Project.query.get_or_404(project_id)
+    if project.assignments.count() > 0:
+        flash(
+            f'Cannot permanently delete project "{project.project_code}" because it has historical or active employee assignments. Archive it instead.',
+            'danger'
+        )
+        return redirect(request.referrer or url_for('admin.projects_list'))
+
+    code = project.project_code
+    db.session.delete(project)
+    db.session.commit()
+    flash(f'Unassigned project "{code}" permanently deleted.', 'info')
+    return redirect(url_for('admin.projects_list'))
 
 
 # ─── Create Project ───────────────────────────────────────────────────────────
@@ -812,9 +1642,36 @@ def create_project():
 @admin_bp.route('/upload-tasks')
 @login_required
 def upload_tasks():
-    recent_imports = TaskImportHistory.query.order_by(TaskImportHistory.id.desc()).limit(15).all()
+    from app.services.project_json_service import render_template_json
+    recent_imports = TaskImportHistory.query.order_by(TaskImportHistory.id.desc()).limit(25).all()
     total_projects = Project.query.count()
-    return render_template('admin/upload_tasks.html', recent_imports=recent_imports, total_projects=total_projects)
+    return render_template(
+        'admin/upload_tasks.html',
+        recent_imports=recent_imports,
+        total_projects=total_projects,
+        template_1m_json=render_template_json(1),
+        template_3m_json=render_template_json(3),
+    )
+
+
+@admin_bp.route('/upload-tasks/template/<int:duration_months>')
+@login_required
+def download_project_json_template(duration_months):
+    if duration_months not in (1, 3):
+        abort(404)
+    from flask import Response
+    from app.services.project_json_service import render_template_json
+    payload = render_template_json(duration_months)
+    filename = (
+        'anti_matrix_1_month_project_template.json'
+        if duration_months == 1
+        else 'anti_matrix_3_month_project_template.json'
+    )
+    as_download = request.args.get('download', '1') in ('1', 'true', 'yes')
+    headers = {'Content-Type': 'application/json; charset=utf-8'}
+    if as_download:
+        headers['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return Response(payload, status=200, headers=headers)
 
 
 @admin_bp.route('/upload-tasks/validate', methods=['POST'])
@@ -875,9 +1732,9 @@ def validate_task_upload():
             return jsonify({
                 'success': False,
                 'valid': False,
-                'errors': [err_msg] if err_msg else ['Invalid task plan JSON format.'],
-                'warnings': [],
-                'preview': None,
+                'errors': preview_data.get('errors') if preview_data and preview_data.get('errors') else ([err_msg] if err_msg else ['Invalid task plan JSON format.']),
+                'warnings': preview_data.get('warnings', []) if preview_data else [],
+                'preview': preview_data,
                 'error': err_msg
             }), 400
 
@@ -923,6 +1780,7 @@ def import_task_upload():
     from app.services.task_import_service import TaskImportService
     selected_duration = request.form.get('duration', '1 Month').strip()
     overwrite = request.form.get('overwrite', 'false').lower() in ['true', '1', 'yes']
+    duplicate_mode = request.form.get('duplicate_mode', '').strip().lower() or None
 
     if 'file' not in request.files:
         return jsonify({
@@ -967,15 +1825,31 @@ def import_task_upload():
         project, action_type = TaskImportService.commit_import(
             parsed_payload=parsed_payload,
             admin_user=current_user,
-            overwrite=overwrite
+            overwrite=overwrite,
+            duplicate_mode=duplicate_mode
         )
 
-        flash(f'Task plan "{project.title}" ({project.project_code}) {action_type.lower()} successfully!', 'success')
+        if action_type == 'CANCELLED':
+            return jsonify({
+                'success': True,
+                'cancelled': True,
+                'action': 'CANCELLED',
+                'message': 'Import cancelled. No changes were written to the database.',
+            })
+
+        v1_val = parsed_payload.get('v1_validation', {}) if parsed_payload.get('is_v1_batch') else {}
+        imported_count = len(v1_val.get('parsed_projects', [])) if parsed_payload.get('is_v1_batch') else 1
+        if project:
+            flash(f'Task plan "{project.title}" ({project.project_code}) {action_type.lower()} successfully!', 'success')
+        else:
+            flash('Duplicate projects skipped safely. No existing projects overwritten.', 'info')
+
         return jsonify({
             'success': True,
             'valid': True,
-            'project_id': project.id,
-            'project_code': project.project_code,
+            'project_id': project.id if project else None,
+            'project_code': project.project_code if project else None,
+            'imported_count': imported_count,
             'action': action_type,
             'redirect_url': url_for('admin.projects_list')
         })
@@ -1031,8 +1905,9 @@ def edit_project(project_id):
         if objectives_raw:
             project.objectives_json = json.dumps([o.strip() for o in objectives_raw.split('\n') if o.strip()])
 
+        project.version = (getattr(project, 'version', 1) or 1) + 1
         db.session.commit()
-        flash(f'Project "{project.title}" updated successfully.', 'success')
+        flash(f'Project "{project.title}" (v{project.version}) updated safely without affecting active employee assignments.', 'success')
         return redirect(url_for('admin.edit_project', project_id=project.id))
 
     weeks = project.project_weeks.all()

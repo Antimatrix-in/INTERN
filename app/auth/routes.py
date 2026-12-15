@@ -6,7 +6,7 @@ from app.models import (
     User, Student, Application, Internship, InternshipPlan, AuditLog,
     Employee, EmployeeOnboardingCredential, JobApplication, College, Department
 )
-from app.auth.forms import LoginForm, AdminLoginForm, ChangePasswordForm
+from app.auth.forms import LoginForm, AdminLoginForm, ChangePasswordForm, RegistrationForm, ActivateAccountForm
 from app.services.mentor_service import get_approved_mentors
 
 auth_bp = Blueprint('auth', __name__)
@@ -14,7 +14,7 @@ auth_bp = Blueprint('auth', __name__)
 
 def find_user_by_identifier(identifier):
     """
-    Find user by Employee ID, Student UID, or Registered Email
+    Find user by Login User ID (AIM...), Employee ID, Student UID, or Registered Email
     across the shared Anti-Matrix database.
     """
     if not identifier:
@@ -22,6 +22,11 @@ def find_user_by_identifier(identifier):
     identifier_clean = str(identifier).strip()
     if not identifier_clean:
         return None
+
+    # 0. Match User.login_user_id (case-insensitive, e.g. AIM20260001)
+    user = User.query.filter(db.func.lower(User.login_user_id) == identifier_clean.lower()).first()
+    if user:
+        return user
 
     # 1. Match User.employee_id (case-insensitive)
     user = User.query.filter(db.func.lower(User.employee_id) == identifier_clean.lower()).first()
@@ -195,7 +200,8 @@ def enforce_password_change_guard():
     if current_user.is_authenticated and getattr(current_user, 'must_change_password', False):
         allowed_endpoints = [
             'auth.login', 'auth.employee_login_api', 'auth.admin_login',
-            'auth.change_password', 'auth.api_change_password', 'auth.logout', 'static'
+            'auth.change_password', 'auth.api_change_password', 'auth.logout',
+            'auth.activate_account', 'static'
         ]
         if request.endpoint and request.endpoint in allowed_endpoints:
             return
@@ -203,6 +209,7 @@ def enforce_password_change_guard():
             request.path.startswith('/static') or
             request.path.startswith('/logout') or
             request.path.startswith('/login') or
+            request.path.startswith('/activate/') or
             request.path.startswith('/api/auth/employee-login') or
             request.path.startswith('/change-password') or
             request.path.startswith('/api/auth/change-password')
@@ -219,6 +226,131 @@ def enforce_password_change_guard():
 
         flash('First login detected. Please change your temporary password to access the portal.', 'info')
         return redirect(url_for('auth.change_password'))
+
+
+@auth_bp.route('/register', methods=['GET', 'POST'])
+def register():
+    if current_user.is_authenticated:
+        if session.get('auth_realm') == 'employee' or not current_user.is_admin_or_staff:
+            return redirect(url_for('student.dashboard'))
+        return redirect(url_for('admin.dashboard'))
+
+    form = RegistrationForm()
+
+    colleges = College.query.filter_by(is_active=True).order_by(College.name.asc()).all()
+    form.college_id.choices = [(c.id, f"{c.name} ({c.city}, {c.state})") for c in colleges]
+
+    first_college_id = colleges[0].id if colleges else 1
+    selected_college_id = form.college_id.data or first_college_id
+    departments = Department.query.filter_by(college_id=selected_college_id, is_active=True).all()
+    form.department_id.choices = [(d.id, d.name) for d in departments]
+
+    preselected_plan = request.args.get('plan')
+    if preselected_plan in ['1_MONTH_PROJECT', '3_MONTH_PROFESSIONAL'] and request.method == 'GET':
+        form.plan_code.data = preselected_plan
+
+    if form.validate_on_submit():
+        try:
+            from app.admin.routes import generate_next_employee_id
+            from app.services.problem_allocation_service import ProblemAllocationService
+            emp_id = generate_next_employee_id()
+
+            # 1. User
+            user = User(
+                email=form.email.data.strip().lower(),
+                employee_id=emp_id,
+                role='student',
+                full_name=form.full_name.data.strip(),
+                phone=form.phone.data.strip(),
+                is_active=True
+            )
+            user.set_password(form.password.data)
+            db.session.add(user)
+            db.session.flush()
+
+            # 2. Student
+            student = Student(
+                user_id=user.id,
+                student_uid=emp_id,
+                college_id=form.college_id.data,
+                department_id=form.department_id.data,
+                roll_number=form.roll_number.data.strip(),
+                degree=form.degree.data,
+                current_year=form.current_year.data,
+                graduation_year=form.graduation_year.data,
+                is_verified=True,
+                profile_completed=True
+            )
+            db.session.add(student)
+            db.session.flush()
+
+            # 3. Plan & Application (No upfront payment!)
+            plan_code = form.plan_code.data
+            plan = InternshipPlan.query.filter_by(plan_code=plan_code).first() or InternshipPlan.query.first()
+            import random
+            app_no = f"AM-APP-2026-{random.randint(10000, 99999)}"
+            app_rec = Application(
+                application_no=app_no,
+                student_id=student.id,
+                plan_id=plan.id if plan else 1,
+                status='APPROVED',
+                candidate_name=user.full_name,
+                candidate_email=user.email,
+                candidate_phone=user.phone,
+                is_converted_to_employee=True,
+                converted_employee_id=emp_id
+            )
+            db.session.add(app_rec)
+            db.session.flush()
+
+            # 4. Active Internship
+            duration_months = plan.duration_months if plan else 1
+            start_dt = datetime.utcnow().strftime('%d %b %Y')
+            from dateutil.relativedelta import relativedelta
+            from datetime import date
+            end_dt = (date.today() + relativedelta(months=duration_months)).strftime('%d %b %Y')
+            approved_mentors = get_approved_mentors()
+            mentor = approved_mentors[0] if approved_mentors else None
+
+            internship = Internship(
+                internship_no=emp_id,
+                student_id=student.id,
+                application_id=app_rec.id,
+                plan_id=plan.id if plan else 1,
+                status='ACTIVE',
+                start_date=start_dt,
+                end_date=end_dt,
+                progress_percent=0,
+                current_stage='Week 1 Understanding & Setup',
+                mentor_id=mentor.id if mentor else None
+            )
+            db.session.add(internship)
+            db.session.flush()
+
+            # 5. Project Allocation
+            allocated_problem, alloc_err = ProblemAllocationService.allocate_random_problem(
+                college_id=student.college_id,
+                duration_months=duration_months,
+                exclude_student_id=student.id
+            )
+            if allocated_problem:
+                ProblemAllocationService.assign_problem_to_internship(
+                    internship=internship,
+                    project=allocated_problem
+                )
+
+            db.session.commit()
+
+            # Log in the student
+            login_user(user)
+            session['auth_realm'] = 'employee'
+            flash(f'Registration successful! Welcome to the Anti-Matrix Internship Portal. Your Employee ID is {emp_id}.', 'success')
+            return redirect(url_for('student.dashboard'))
+        except Exception as e:
+            db.session.rollback()
+            flash(f'An error occurred during registration: {str(e)}', 'danger')
+
+    return render_template('auth/register.html', form=form, colleges=colleges)
 
 
 @auth_bp.route('/login', methods=['GET', 'POST'])
@@ -446,6 +578,59 @@ def change_password():
         return redirect(url_for('admin.dashboard'))
 
     return render_template('auth/change_password.html', form=form)
+
+
+@auth_bp.route('/activate/<token>', methods=['GET', 'POST'])
+def activate_account(token):
+    """
+    Single-use, time-limited account activation route for candidates onboarded from the Assessment Site.
+    Allows the candidate to set their own password without ever receiving a plaintext password.
+    """
+    from app.services.candidate_onboarding_service import CandidateOnboardingService
+
+    token_rec, token_err = CandidateOnboardingService.validate_activation_token(token)
+    if not token_rec:
+        return render_template(
+            'auth/activate_account.html',
+            token_valid=False,
+            token_error=token_err,
+            form=None,
+            user=None,
+        ), 400
+
+    form = ActivateAccountForm()
+    target_user = token_rec.user
+
+    if form.validate_on_submit():
+        ok, activated_user, msg = CandidateOnboardingService.activate_account(
+            raw_token=token,
+            new_password=form.new_password.data,
+            confirm_password=form.confirm_password.data,
+            raw_ip=request.remote_addr,
+        )
+        if not ok:
+            flash(msg, 'danger')
+            return render_template(
+                'auth/activate_account.html',
+                token_valid=True,
+                token_error=None,
+                form=form,
+                user=target_user,
+                token=token,
+            ), 400
+
+        session.clear()
+        flash(msg, 'success')
+        return redirect(url_for('auth.login'))
+
+    return render_template(
+        'auth/activate_account.html',
+        token_valid=True,
+        token_error=None,
+        form=form,
+        user=target_user,
+        token=token,
+    )
 
 
 @auth_bp.route('/api/auth/change-password', methods=['POST'])
@@ -744,6 +929,7 @@ def _safe_user_dict(user):
 
     return {
         'id': user.id,
+        'login_user_id': getattr(user, 'login_user_id', None),
         'employee_id': emp_id,
         'full_name': user.full_name or user.name,
         'email': user.email,
