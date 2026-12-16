@@ -694,7 +694,12 @@ def seed_career_applications():
     # In production (PostgreSQL / Render), the Anti-Matrix corporate website manages job_applications and payments.
     # Never insert fake demo payment or application records into the shared production database!
     is_postgres = (db.engine.dialect.name == 'postgresql')
-    is_prod = is_postgres or os.environ.get('RENDER') or (os.environ.get('FLASK_ENV') == 'production')
+    try:
+        from flask import current_app
+        is_testing = bool(current_app and current_app.config.get('TESTING'))
+    except Exception:
+        is_testing = False
+    is_prod = (is_postgres or os.environ.get('RENDER') or (os.environ.get('FLASK_ENV') == 'production')) and not is_testing
     if is_prod:
         logger.info("Production environment detected: Skipping demo career application & payment seeding to protect production data integrity.")
         return
