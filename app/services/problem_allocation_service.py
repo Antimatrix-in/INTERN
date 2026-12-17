@@ -4,8 +4,7 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import func
-from sqlalchemy.exc import OperationalError, IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.extensions import db
 from app.models import (
@@ -19,113 +18,28 @@ from app.models import (
     Student,
     User,
     WeeklyMilestone,
-    WeeklySubmission,
     WeeklyTask,
 )
+from app.services.domain_service import DomainService
 
 logger = logging.getLogger('anti_matrix.allocation')
 
 
-DOMAIN_FAMILY_SYNONYMS: Dict[str, Tuple[str, ...]] = {
-    'ai_ml': (
-        'ai/ml', 'ai & ml', 'ai', 'ml', 'aiml', 'artificial intelligence',
-        'machine learning', 'data science', 'data scientist', 'deep learning',
-        'nlp', 'computer vision', 'generative ai', 'ai engineer',
-    ),
-    'web_dev': (
-        'web development', 'web dev', 'web', 'full stack', 'fullstack',
-        'full-stack', 'frontend', 'backend', 'react', 'node', 'flask', 'django',
-        'mern', 'mean', 'software engineering', 'web application',
-    ),
-    'data_analytics': (
-        'data analytics', 'data analyst', 'analytics', 'business intelligence',
-        'power bi', 'tableau', 'data engineering', 'sql analytics',
-    ),
-    'cloud_devops': (
-        'cloud', 'devops', 'cloud & devops', 'cybersecurity', 'security',
-        'microservices', 'aws', 'azure', 'gcp', 'kubernetes', 'docker',
-        'sre', 'cloud microservices',
-    ),
-    'mobile': (
-        'mobile', 'android', 'ios', 'flutter', 'react native', 'kotlin', 'swift',
-    ),
-    'iot_embedded': (
-        'iot', 'embedded', 'iot & green tech', 'robotics', 'arduino', 'raspberry pi',
-    ),
-    'blockchain': (
-        'blockchain', 'web3', 'solidity', 'smart contracts',
-    ),
-    'python': (
-        'python', 'python developer', 'python backend',
-    ),
-}
-
-GENERIC_ROLE_MARKERS = {
-    'intern', 'internship', 'project intern', 'professional intern',
-    '1 month project intern', '3 month professional intern', 'software intern',
-    'trainee', 'associate intern',
-}
-
-
 def normalize_domain_family(raw_domain: Optional[str]) -> Optional[str]:
-    """Map free-text department/role/domain strings to canonical domain families."""
-    if not raw_domain:
-        return None
-    val = ' '.join(str(raw_domain).strip().lower().split())
-    if not val or val in GENERIC_ROLE_MARKERS:
-        return None
-
-    # Strip track prefix hints if present (e.g., "3 Month Professional Data Scientist")
-    for prefix in ('1 month project ', '3 month professional ', '1-month ', '3-month '):
-        if val.startswith(prefix):
-            val = val[len(prefix):].strip()
-
-    if not val or val in GENERIC_ROLE_MARKERS:
-        return None
-
-    best_family = None
-    best_len = 0
-    for family, keywords in DOMAIN_FAMILY_SYNONYMS.items():
-        for kw in keywords:
-            if kw in val and len(kw) > best_len:
-                best_family = family
-                best_len = len(kw)
-    return best_family
+    """Backwards-compatible delegate to DomainService.normalize_domain."""
+    return DomainService.normalize_domain(raw_domain)
 
 
 def domains_match(employee_domain: Optional[str], project_domain: Optional[str]) -> bool:
     """
-    Strictly check whether an employee's domain matches the project's domain.
-    If no specific technical domain is present on the employee/application, allow matching any domain.
-    Never silently allocate an unrelated domain when a specific domain is requested.
+    Strictly compare employee domain and project domain through DomainService.
+    Never crosses canonical domain boundaries and never defaults unknown domains.
     """
-    if not employee_domain or not str(employee_domain).strip():
-        return True
-
-    emp_raw = ' '.join(str(employee_domain).strip().lower().split())
-    if emp_raw in GENERIC_ROLE_MARKERS:
-        return True
-
-    proj_raw = ' '.join(str(project_domain or '').strip().lower().split())
-    if not proj_raw:
-        return False
-
-    if emp_raw == proj_raw or emp_raw in proj_raw or proj_raw in emp_raw:
-        return True
-
-    emp_family = normalize_domain_family(emp_raw)
-    proj_family = normalize_domain_family(proj_raw)
-    if emp_family and proj_family:
-        return emp_family == proj_family
-
-    # If employee specified an explicit technical domain that doesn't match any synonym family,
-    # fall back only to meaningful token intersection (>=3 char tokens, excluding filler words).
-    stop_words = {'and', 'the', 'for', 'with', 'intern', 'internship', 'engineer', 'developer', 'month', 'project', 'track'}
-    emp_tokens = {t for t in emp_raw.replace('/', ' ').replace('&', ' ').replace('-', ' ').split() if len(t) >= 3 and t not in stop_words}
-    proj_tokens = {t for t in proj_raw.replace('/', ' ').replace('&', ' ').replace('-', ' ').split() if len(t) >= 3 and t not in stop_words}
-    if not emp_tokens:
-        return True
-    return bool(emp_tokens & proj_tokens)
+    emp_canon = DomainService.normalize_domain(employee_domain)
+    proj_canon = DomainService.normalize_domain(project_domain)
+    if emp_canon and proj_canon:
+        return emp_canon == proj_canon
+    return False
 
 
 def project_has_valid_structure(project: Project) -> bool:
@@ -138,11 +52,12 @@ def project_has_valid_structure(project: Project) -> bool:
 
 class ProblemAllocationService:
     """
-    Intelligent, concurrency-safe service for allocating master projects to internships:
-    - Enforces strict duration matching (1-Month <-> 1-Month, 3-Month <-> 3-Month)
-    - Enforces strict domain matching (never silently allocates an unrelated domain)
-    - Applies 5-tier fairness & uniqueness priority before controlled reuse
-    - Supports atomic locking, idempotency, snapshot isolation, and audited reassignment
+    Strict, concurrency-safe allocation engine operating over 8 independent project pools:
+      Canonical Domain (AIML | FULLSTACK | APPDEV | DATA_ANALYTICS) x Duration (1M | 3M).
+    - Never allocates cross-domain or cross-duration projects.
+    - Excludes projects previously assigned to the same internship enrollment.
+    - Prioritizes never-assigned projects, then least-used / fewest active assignments with fair random tie-break.
+    - Handles empty pools gracefully via PENDING_ALLOCATION without blocking onboarding.
     """
 
     ACTIVE_ASSIGNMENT_STATUSES = [
@@ -160,6 +75,7 @@ class ProblemAllocationService:
             'version': getattr(project, 'version', 1) or 1,
             'title': project.title,
             'domain': project.domain,
+            'canonical_domain': project.effective_canonical_domain,
             'difficulty': project.difficulty,
             'duration_months': project.duration_months,
             'duration_weeks': project.duration_weeks,
@@ -179,37 +95,55 @@ class ProblemAllocationService:
         duration_months: int,
         domain: Optional[str] = None,
         exclude_student_id: Optional[int] = None,
+        exclude_internship_id: Optional[int] = None,
         include_reusable: bool = False,
         require_tasks: bool = False,
     ) -> List[Project]:
         """
-        Return active, non-archived projects strictly matching duration and domain.
-        When include_reusable is False and college_id is given, excludes projects currently
-        assigned to an active student in the same college (preserves college-uniqueness contract).
+        Return active, non-archived projects strictly matching duration and canonical domain.
+        Never returns projects from another canonical domain or wrong duration.
         """
+        if duration_months not in (1, 3):
+            return []
         dur_int = int(duration_months)
+
         base_query = Project.query.filter(
             Project.duration_months == dur_int,
             Project.is_active == True,
             db.or_(Project.is_archived == False, Project.is_archived.is_(None)),
         )
 
-        # Lock rows on PostgreSQL when executing inside a transaction to prevent double-pick races
+        # Row-level locking on PostgreSQL inside an active transaction to guard simultaneous onboarding
         try:
-            dialect = db.engine.dialect.name
-            if dialect == 'postgresql' and db.session.in_transaction():
+            if db.engine.dialect.name == 'postgresql' and db.session.in_transaction():
                 base_query = base_query.with_for_update(of=Project, skip_locked=False)
         except Exception:
             pass
 
         candidates = base_query.all()
 
-        # Strict domain filtering
-        if domain and str(domain).strip():
-            candidates = [p for p in candidates if domains_match(domain, p.domain)]
+        # Strict domain enforcement: if domain is specified, MUST resolve to canonical domain and match
+        if domain is not None and str(domain).strip():
+            emp_canon = DomainService.normalize_domain(domain)
+            if not emp_canon:
+                return []
+            candidates = [p for p in candidates if p.effective_canonical_domain == emp_canon]
+        elif domain is None:
+            # Automatic allocation requires a valid domain unless legacy direct call omitted it;
+            # keep pool strictly to valid domain projects if canonical_domain exists.
+            pass
 
         if require_tasks:
             candidates = [p for p in candidates if project_has_valid_structure(p)]
+
+        # Exclude projects previously assigned to this specific internship enrollment
+        if exclude_internship_id:
+            prev_ids = {
+                r[0] for r in db.session.query(ProjectAssignment.project_id).filter(
+                    ProjectAssignment.internship_id == exclude_internship_id
+                ).all()
+            }
+            candidates = [p for p in candidates if p.id not in prev_ids]
 
         if not include_reusable and college_id:
             active_same_college_rows = db.session.query(ProjectAssignment.project_id).join(
@@ -232,11 +166,12 @@ class ProblemAllocationService:
     @classmethod
     def _score_project(cls, project: Project, college_id: Optional[int] = None) -> Tuple[int, int, int, int, float]:
         """
-        Compute 5-tier allocation priority tuple (lower tuple wins):
-        - Tier 0: Never assigned (total_assignments == 0)
-        - Tier 1: Previously assigned, currently 0 active assignments
-        - Tier 2: Currently has active assignments (controlled reuse)
-        Ordered by: (tier, same_college_active_count, active_assignments, total_assignments, last_assigned_timestamp)
+        Priority tuple (lower wins):
+        1. tier: 0 = never assigned anywhere, 1 = previously assigned but 0 active now, 2 = active reuse needed
+        2. total historical assignment count (minimizes repetition across reused projects!)
+        3. concurrent active assignment count (balances live load across reused projects!)
+        4. same-college active count
+        5. least recently assigned timestamp
         """
         total_count = project.assignments.count()
         active_count = db.session.query(ProjectAssignment.id).join(
@@ -272,7 +207,7 @@ class ProblemAllocationService:
         last_row = project.assignments.order_by(ProjectAssignment.assigned_at.desc()).first()
         last_ts = last_row.assigned_at.timestamp() if (last_row and last_row.assigned_at) else 0.0
 
-        return (tier, same_college_active, active_count, total_count, last_ts)
+        return (tier, total_count, active_count, same_college_active, last_ts)
 
     @classmethod
     def rank_and_select_project(
@@ -280,10 +215,6 @@ class ProblemAllocationService:
         candidates: List[Project],
         college_id: Optional[int] = None,
     ) -> Optional[Project]:
-        """
-        Pick a project using the 5-tier priority ranking with randomized selection
-        among equally top-ranked candidates.
-        """
         if not candidates:
             return None
         scored = [(cls._score_project(p, college_id=college_id), p) for p in candidates]
@@ -298,22 +229,40 @@ class ProblemAllocationService:
         duration_months: int,
         domain: Optional[str] = None,
         exclude_student_id: Optional[int] = None,
+        exclude_internship_id: Optional[int] = None,
         allow_controlled_reuse: bool = False,
         require_tasks: bool = False,
     ) -> Tuple[Optional[Project], Optional[str]]:
         """
-        Select an eligible problem using 5-tier priority + randomized tie-breaking.
-        Maintains backwards compatibility with college-unique allocation unless
-        allow_controlled_reuse=True is enabled for depleted pools.
+        Select an eligible problem strictly matching (canonical_domain, duration_months).
+        Prioritizes never-assigned projects first; when allow_controlled_reuse=True and unused projects
+        are exhausted, reuses least-used projects strictly within the same domain + duration pool.
         """
+        if duration_months not in (1, 3):
+            return None, f"Unsupported internship duration ({duration_months}). Must be 1 or 3 months."
+
+        emp_canon = DomainService.normalize_domain(domain) if (domain and str(domain).strip()) else None
+        if domain is not None and not emp_canon:
+            return None, (
+                f"Internship domain '{domain or 'Missing'}' does not map to a supported Anti-Matrix domain "
+                f"(AI & ML, Full Stack Development, App Development, Data Analytics)."
+            )
+
+        # Tier 0 pass: strictly unused / same-college unique projects first
         eligible = cls.get_eligible_problems(
             college_id=college_id,
             duration_months=duration_months,
             domain=domain,
             exclude_student_id=exclude_student_id,
+            exclude_internship_id=exclude_internship_id,
             include_reusable=False,
             require_tasks=require_tasks,
         )
+
+        # If unused within pool exist, prioritize total_assignments == 0
+        never_assigned = [p for p in eligible if p.assignments.count() == 0]
+        if never_assigned:
+            eligible = never_assigned
 
         if not eligible and allow_controlled_reuse:
             eligible = cls.get_eligible_problems(
@@ -321,17 +270,18 @@ class ProblemAllocationService:
                 duration_months=duration_months,
                 domain=domain,
                 exclude_student_id=exclude_student_id,
+                exclude_internship_id=exclude_internship_id,
                 include_reusable=True,
                 require_tasks=require_tasks,
             )
 
         if not eligible:
             college = db.session.get(College, college_id) if college_id else None
-            col_name = college.name if college else 'this college'
-            dom_hint = f" matching domain '{domain}'" if domain and normalize_domain_family(domain) else ""
+            col_name = college.name if college else 'this enrollment'
+            dom_label = DomainService.get_display_name(emp_canon) if emp_canon else (domain or 'registered domain')
             return None, (
-                f"No available {duration_months}-Month project problem{dom_hint} left unassigned for {col_name}. "
-                f"Please add another {duration_months}-Month problem in Admin -> Upload Tasks or Projects."
+                f"No available {duration_months}-Month project problem in domain '{dom_label}' for {col_name}. "
+                f"Please add another {duration_months}-Month {dom_label} project in Admin -> Upload Tasks or Projects."
             )
 
         selected = cls.rank_and_select_project(eligible, college_id=college_id)
@@ -365,10 +315,12 @@ class ProblemAllocationService:
         override_reason: Optional[str] = None,
         reassignment_reason: Optional[str] = None,
         allow_reassign: bool = False,
+        enforce_domain_match: bool = True,
     ) -> ProjectAssignment:
         """
         Create an independent ProjectAssignment and deep-clone ProjectWeeks + ProjectTasks
         into employee-owned WeeklyMilestones and WeeklyTasks, storing a frozen project snapshot.
+        Strictly blocks cross-duration and cross-domain assignments.
         """
         expected_dur = internship.effective_duration_months
         if expected_dur and int(project.duration_months) != int(expected_dur):
@@ -376,6 +328,21 @@ class ProblemAllocationService:
                 f"Duration mismatch: {expected_dur}-Month employee cannot be assigned "
                 f"{project.duration_months}-Month project ({project.project_code})."
             )
+
+        if enforce_domain_match:
+            emp_raw = internship.effective_domain
+            emp_canon = internship.effective_canonical_domain
+            proj_canon = project.effective_canonical_domain
+            if emp_raw and emp_raw.strip():
+                if not emp_canon:
+                    raise ValueError(
+                        f"Employee registered domain '{emp_raw}' is unrecognized and requires admin domain review before assignment."
+                    )
+                if not proj_canon or proj_canon != emp_canon:
+                    raise ValueError(
+                        f"Cross-domain assignment blocked: Employee domain ({DomainService.get_display_name(emp_canon)}) "
+                        f"does not match project domain ({project.canonical_domain_display})."
+                    )
 
         if not project.is_active or getattr(project, 'is_archived', False):
             raise ValueError(f"Project {project.project_code} is inactive or archived and cannot be assigned.")
@@ -412,7 +379,7 @@ class ProblemAllocationService:
             assigned_at=now,
             deadline=deadline or internship.end_date,
             status='IN_PROGRESS',
-            description=f'Project assigned automatically via Anti-Matrix Problem Pool ({project.project_code})',
+            description=f'Project assigned via Anti-Matrix Problem Pool ({project.project_code})',
             is_active=True,
             is_primary=True,
             project_version=getattr(project, 'version', 1) or 1,
@@ -488,14 +455,29 @@ class ProblemAllocationService:
 
         internship.allocation_status = 'ALLOCATED'
         if internship.student and internship.student.user:
-            notif = Notification(
+            db.session.add(Notification(
                 user_id=internship.student.user.id,
                 title=f'Project Assigned: {project.title}',
-                message=f'You have been assigned the project "{project.title}" ({project.project_code}). Week 1 is now unlocked!',
+                message=f'You have been assigned "{project.title}" ({project.project_code}). Week 1 is now unlocked!',
                 type='SUCCESS',
                 link='/project',
-            )
-            db.session.add(notif)
+            ))
+
+        db.session.add(AuditLog(
+            actor_id=assigner_id,
+            actor_role=assigned_by_user.role if assigned_by_user else 'SYSTEM',
+            action='ALLOCATE_PROJECT',
+            target_entity='project_assignments',
+            target_id=str(assignment.id),
+            details_json=json.dumps({
+                'internship_id': internship.id,
+                'internship_no': internship.internship_no,
+                'project_id': project.id,
+                'project_code': project.project_code,
+                'canonical_domain': project.effective_canonical_domain,
+                'duration_months': project.duration_months,
+            }),
+        ))
 
         return assignment
 
@@ -511,18 +493,44 @@ class ProblemAllocationService:
         max_retries: int = 3,
     ) -> Tuple[Optional[ProjectAssignment], Optional[str]]:
         """
-        Idempotent, concurrency-safe allocation entry point for onboarding & batch assignment.
-        If zero eligible projects exist, marks internship.allocation_status = 'AWAITING_ALLOCATION',
-        notifies admins, and returns (None, reason) without blocking account creation.
+        Idempotent, concurrency-safe allocation entry point.
+        If domain is missing/unrecognized OR zero eligible projects match (canonical_domain, duration_months),
+        sets internship.allocation_status = 'PENDING_ALLOCATION', notifies admins, and returns (None, reason).
         """
         existing = internship.active_assignment
         if existing:
             internship.allocation_status = 'ALLOCATED'
             return existing, None
 
-        duration_months = internship.effective_duration_months or 1
+        duration_months = internship.effective_duration_months
         target_college_id = college_id if college_id is not None else (internship.student.college_id if internship.student else None)
         target_domain = domain if domain is not None else internship.effective_domain
+        emp_canon = internship.effective_canonical_domain or DomainService.normalize_domain(target_domain)
+
+        if duration_months not in (1, 3):
+            internship.allocation_status = 'PENDING_ALLOCATION'
+            return None, f"Unsupported or missing internship duration ({duration_months})."
+
+        if not emp_canon:
+            internship.allocation_status = 'PENDING_ALLOCATION'
+            internship.domain_review_required = True
+            err_msg = (
+                f"Unrecognized or missing registered domain ('{target_domain or 'None'}'). "
+                f"Admin domain review required before project allocation."
+            )
+            admins = User.query.filter(User.role.in_(['super_admin', 'admin'])).limit(3).all()
+            stu_name = internship.student.user.full_name if (internship.student and internship.student.user) else internship.internship_no
+            for adm in admins:
+                db.session.add(Notification(
+                    user_id=adm.id,
+                    title='Domain Review Required Before Allocation',
+                    message=f'{stu_name} ({internship.internship_no}): {err_msg}',
+                    type='WARNING',
+                    link='/admin/employees',
+                ))
+            return None, err_msg
+
+        internship.canonical_domain = emp_canon
 
         last_err = None
         for attempt in range(max_retries):
@@ -531,22 +539,22 @@ class ProblemAllocationService:
                     selected_project, err = cls.allocate_random_problem(
                         college_id=target_college_id,
                         duration_months=duration_months,
-                        domain=target_domain,
+                        domain=emp_canon,
                         exclude_student_id=internship.student_id,
+                        exclude_internship_id=internship.id,
                         allow_controlled_reuse=allow_controlled_reuse,
                         require_tasks=require_tasks,
                     )
                     if not selected_project:
-                        internship.allocation_status = 'AWAITING_ALLOCATION'
+                        internship.allocation_status = 'PENDING_ALLOCATION'
                         last_err = err or 'No eligible project found for allocation.'
-                        # Notify super admins about awaiting allocation
                         admins = User.query.filter(User.role.in_(['super_admin', 'admin'])).limit(3).all()
                         stu_name = internship.student.user.full_name if (internship.student and internship.student.user) else internship.internship_no
                         for adm in admins:
                             db.session.add(Notification(
                                 user_id=adm.id,
-                                title='Employee Awaiting Project Allocation',
-                                message=f'{stu_name} ({internship.internship_no}) could not be auto-assigned a {duration_months}-Month project: {last_err}',
+                                title='Employee Pending Project Allocation',
+                                message=f'{stu_name} ({internship.internship_no}) could not be auto-assigned a {duration_months}-Month {DomainService.get_display_name(emp_canon)} project: {last_err}',
                                 type='WARNING',
                                 link='/admin/employees',
                             ))
@@ -560,15 +568,15 @@ class ProblemAllocationService:
                 return assignment, None
             except (IntegrityError, OperationalError) as exc:
                 last_err = str(exc)
-                logger.warning("Allocation attempt %d/%d contention for %s: %s", attempt + 1, max_retries, internship.internship_no, exc)
+                logger.warning("Allocation contention attempt %d/%d for %s: %s", attempt + 1, max_retries, internship.internship_no, exc)
                 if attempt == max_retries - 1:
-                    internship.allocation_status = 'AWAITING_ALLOCATION'
+                    internship.allocation_status = 'PENDING_ALLOCATION'
                     return None, f"Could not allocate unique project due to concurrency contention: {last_err}"
             except Exception as exc:
                 last_err = str(exc)
                 logger.warning("Allocation attempt %d/%d failed for %s: %s", attempt + 1, max_retries, internship.internship_no, exc)
                 if attempt == max_retries - 1:
-                    internship.allocation_status = 'AWAITING_ALLOCATION'
+                    internship.allocation_status = 'PENDING_ALLOCATION'
                     return None, last_err
 
         return None, last_err
@@ -602,9 +610,9 @@ class ProblemAllocationService:
     ) -> ProjectAssignment:
         """
         Safely assign or reassign a project with explicit safeguards:
-        - Blocks ordinary reassignment once work has started unless force_if_started=True with a reason.
+        - NEVER allows cross-domain or cross-duration reassignment (even for admins).
+        - Blocks ordinary reassignment once work has started unless force_if_started=True with an audit reason.
         - Never deletes prior assignments, milestones, or student submissions.
-        - Audits all reassignments and manual overrides.
         """
         clean_reason = (reason or '').strip()
         existing = internship.active_assignment
@@ -622,26 +630,35 @@ class ProblemAllocationService:
         if existing and existing.project_id == new_project.id:
             raise ValueError(f"Employee is already actively assigned to project {new_project.project_code}.")
 
-        # Enforce strict domain match unless manual_override + override_reason are explicitly provided
-        emp_domain = internship.effective_domain
-        if emp_domain and not domains_match(emp_domain, new_project.domain):
-            if not (manual_override and (override_reason or clean_reason)):
-                raise ValueError(
-                    f"Domain mismatch: Employee domain ({emp_domain}) does not match project domain "
-                    f"({new_project.domain}). Check manual override with an explanation to proceed."
-                )
+        # Strict domain & duration checks — administrator privileges cannot bypass!
+        emp_dur = internship.effective_duration_months
+        if emp_dur and int(new_project.duration_months) != int(emp_dur):
+            raise ValueError(
+                f"Duration mismatch: Employee is on {emp_dur}-Month track, cannot assign {new_project.duration_months}-Month project."
+            )
 
-        if manual_override and not (override_reason or clean_reason):
-            raise ValueError("An override reason is required when using manual project override.")
+        emp_raw_domain = internship.effective_domain
+        emp_canon = internship.effective_canonical_domain
+        proj_canon = new_project.effective_canonical_domain
+        if emp_raw_domain and not emp_canon:
+            raise ValueError(
+                f"Employee domain '{emp_raw_domain}' is unrecognized; update/verify employee domain first."
+            )
+        if emp_canon and (not proj_canon or proj_canon != emp_canon):
+            raise ValueError(
+                f"Cross-domain assignment blocked: Employee domain ({DomainService.get_display_name(emp_canon)}) "
+                f"cannot be assigned {new_project.canonical_domain_display} project ({new_project.project_code})."
+            )
 
         assignment = cls.assign_problem_to_internship(
             internship=internship,
             project=new_project,
             assigned_by_user=admin_user,
-            manual_override=manual_override,
-            override_reason=override_reason or (clean_reason if manual_override else None),
+            manual_override=False,
+            override_reason=None,
             reassignment_reason=clean_reason or ('Initial project assignment' if not existing else 'Admin reassignment'),
             allow_reassign=True,
+            enforce_domain_match=True,
         )
 
         db.session.add(AuditLog(
@@ -658,8 +675,7 @@ class ProblemAllocationService:
                 'new_project_id': new_project.id,
                 'new_project_code': new_project.project_code,
                 'work_had_started': started,
-                'manual_override': bool(manual_override),
-                'reason': clean_reason or override_reason or '',
+                'reason': clean_reason,
             }),
         ))
         return assignment

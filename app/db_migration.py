@@ -284,6 +284,38 @@ def run_safe_schema_migrations(app=None):
                     conn.execute(text("ALTER TABLE IF EXISTS public.weekly_milestones ADD COLUMN IF NOT EXISTS weight INTEGER;"))
                     conn.execute(text("ALTER TABLE IF EXISTS public.weekly_tasks ADD COLUMN IF NOT EXISTS task_code VARCHAR(60);"))
                     conn.execute(text("ALTER TABLE IF EXISTS public.weekly_tasks ADD COLUMN IF NOT EXISTS deliverables_json TEXT;"))
+
+                    # Phase 5.1 additive columns & wide-column safety (prevents batch audit/stage truncation on PostgreSQL)
+                    conn.execute(text("ALTER TABLE IF EXISTS public.audit_logs ALTER COLUMN target_id TYPE TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS audit_logs ALTER COLUMN target_id TYPE TEXT;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ALTER COLUMN current_stage TYPE VARCHAR(200);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ALTER COLUMN current_stage TYPE VARCHAR(200);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.projects ALTER COLUMN project_code TYPE VARCHAR(60);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS projects ALTER COLUMN project_code TYPE VARCHAR(60);"))
+
+                    conn.execute(text("ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS canonical_domain VARCHAR(32);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS projects ADD COLUMN IF NOT EXISTS canonical_domain VARCHAR(32);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS content_hash VARCHAR(64);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS projects ADD COLUMN IF NOT EXISTS content_hash VARCHAR(64);"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_projects_canonical_domain ON projects (canonical_domain);"))
+
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS canonical_domain VARCHAR(32);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS canonical_domain VARCHAR(32);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS domain_review_required BOOLEAN DEFAULT FALSE NOT NULL;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS domain_review_required BOOLEAN DEFAULT FALSE NOT NULL;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.internships ADD COLUMN IF NOT EXISTS domain_mismatch_flag BOOLEAN DEFAULT FALSE NOT NULL;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS internships ADD COLUMN IF NOT EXISTS domain_mismatch_flag BOOLEAN DEFAULT FALSE NOT NULL;"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_internships_canonical_domain ON internships (canonical_domain);"))
+
+                    conn.execute(text("ALTER TABLE IF EXISTS public.candidate_account_issuances ADD COLUMN IF NOT EXISTS canonical_domain VARCHAR(32);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS candidate_account_issuances ADD COLUMN IF NOT EXISTS canonical_domain VARCHAR(32);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.candidate_account_issuances ADD COLUMN IF NOT EXISTS domain_review_required BOOLEAN DEFAULT FALSE NOT NULL;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS candidate_account_issuances ADD COLUMN IF NOT EXISTS domain_review_required BOOLEAN DEFAULT FALSE NOT NULL;"))
+
+                    conn.execute(text("ALTER TABLE IF EXISTS public.task_import_history ADD COLUMN IF NOT EXISTS import_error_ref VARCHAR(40);"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.task_import_history ADD COLUMN IF NOT EXISTS created_count INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.task_import_history ADD COLUMN IF NOT EXISTS skipped_count INTEGER;"))
+                    conn.execute(text("ALTER TABLE IF EXISTS public.task_import_history ADD COLUMN IF NOT EXISTS rejected_count INTEGER;"))
             logger.info("Immediate PostgreSQL DDL for users, students, applications, and payments executed successfully.")
         except Exception as e:
             logger.warning(f"Immediate PostgreSQL DDL notice: {e}")
@@ -454,6 +486,58 @@ def run_safe_schema_migrations(app=None):
                 logger.debug(f"Column length sync check for '{table.name}': {e}")
 
     logger.info("Database schema inspection and migration completed successfully.")
+    _backfill_canonical_domains()
+
+
+def _backfill_canonical_domains():
+    """Safely backfill canonical_domain on existing projects/internships without overwriting raw fields or assignments."""
+    try:
+        from app.models import CandidateAccountIssuance, Internship, Project
+        from app.services.domain_service import DomainService
+
+        dirty = False
+        for p in Project.query.all():
+            if not p.canonical_domain:
+                canon = DomainService.normalize_domain(p.domain)
+                if canon:
+                    p.canonical_domain = canon
+                    dirty = True
+
+        for intern in Internship.query.all():
+            raw = intern.effective_domain
+            if not intern.canonical_domain and raw:
+                canon = DomainService.normalize_domain(raw)
+                if canon:
+                    intern.canonical_domain = canon
+                    dirty = True
+                elif not intern.domain_review_required:
+                    intern.domain_review_required = True
+                    dirty = True
+            assign = intern.active_assignment
+            if assign and assign.project:
+                emp_c = intern.effective_canonical_domain
+                proj_c = assign.project.effective_canonical_domain
+                emp_d = intern.effective_duration_months
+                if ((emp_c and proj_c and emp_c != proj_c) or (emp_d and assign.project.duration_months and int(emp_d) != int(assign.project.duration_months))):
+                    if not intern.domain_mismatch_flag:
+                        intern.domain_mismatch_flag = True
+                        dirty = True
+
+        for cai in CandidateAccountIssuance.query.all():
+            if not cai.canonical_domain:
+                canon, rev, _, _ = DomainService.resolve_candidate_domain(cai.department, cai.offered_role)
+                if canon:
+                    cai.canonical_domain = canon
+                    dirty = True
+                elif rev and not cai.domain_review_required:
+                    cai.domain_review_required = True
+                    dirty = True
+
+        if dirty:
+            db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        logger.debug(f"Canonical domain backfill notice: {e}")
 
 
 def _backfill_existing_users(engine, is_postgres):

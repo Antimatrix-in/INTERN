@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 from datetime import datetime
@@ -5,6 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.extensions import db
 from app.models import AuditLog, Project, ProjectTask, ProjectWeek, TaskImportHistory, User
+from app.services.domain_service import DomainService
 
 logger = logging.getLogger('anti_matrix.project_json')
 
@@ -248,6 +250,85 @@ class ProjectJsonService:
             return 3
         return None
 
+    @staticmethod
+    def _compute_content_hash(item: Dict[str, Any]) -> str:
+        """Compute deterministic SHA-256 hash of a normalized project definition for identical vs changed diffing."""
+        canonical_obj = {
+            'project_code': item['project_code'],
+            'title': item['title'],
+            'canonical_domain': item['canonical_domain'],
+            'difficulty': item['difficulty'],
+            'duration_months': item['duration_months'],
+            'description': item['description'],
+            'problem_statement': item['problem_statement'],
+            'objectives': item['objectives'],
+            'technology_stack': item['technology_stack'],
+            'prerequisites': item['prerequisites'],
+            'expected_deliverables': item['expected_deliverables'],
+            'weeks': [
+                {
+                    'week_number': w['week_number'],
+                    'start_week': w.get('start_week'),
+                    'end_week': w.get('end_week'),
+                    'weight': w.get('weight'),
+                    'title': w['title'],
+                    'description': w['description'],
+                    'tasks': [
+                        {
+                            'task_code': t.get('task_code'),
+                            'title': t['title'],
+                            'description': t.get('description', ''),
+                            'estimated_hours': t.get('estimated_hours'),
+                            'deliverables': t.get('deliverables', []),
+                        }
+                        for t in w.get('tasks', [])
+                    ],
+                }
+                for w in item.get('weeks', [])
+            ],
+        }
+        return hashlib.sha256(json.dumps(canonical_obj, sort_keys=True).encode('utf-8')).hexdigest()
+
+    @staticmethod
+    def _compute_existing_project_hash(proj: Project) -> str:
+        if getattr(proj, 'content_hash', None):
+            return proj.content_hash
+        weeks = []
+        for pw in proj.project_weeks.order_by(ProjectWeek.week_number.asc()).all():
+            weeks.append({
+                'week_number': pw.week_number,
+                'start_week': pw.start_week,
+                'end_week': pw.end_week,
+                'weight': pw.weight,
+                'title': pw.title,
+                'description': pw.description or '',
+                'tasks': [
+                    {
+                        'task_code': pt.task_code,
+                        'title': pt.title,
+                        'description': pt.description or '',
+                        'estimated_hours': pt.estimated_hours,
+                        'deliverables': pt.deliverables,
+                    }
+                    for pt in pw.tasks.order_by(ProjectTask.order_num.asc(), ProjectTask.id.asc()).all()
+                ],
+            })
+        canonical_obj = {
+            'project_code': proj.project_code,
+            'title': proj.title,
+            'canonical_domain': proj.effective_canonical_domain,
+            'difficulty': proj.difficulty,
+            'duration_months': proj.duration_months,
+            'description': proj.description or '',
+            'problem_statement': proj.problem_statement or '',
+            'objectives': proj.objectives,
+            'technology_stack': proj.tech_stack,
+            'prerequisites': proj.prerequisites,
+            'expected_deliverables': proj.expected_deliverables,
+            'weeks': weeks,
+        }
+        return hashlib.sha256(json.dumps(canonical_obj, sort_keys=True).encode('utf-8')).hexdigest()
+
     @classmethod
     def validate_v1_payload(
         cls,
@@ -264,30 +345,41 @@ class ProjectJsonService:
             'valid': False,
             'schema_version': SCHEMA_VERSION,
             'filename': filename,
+            'duration_months': cls._coerce_duration_months(selected_duration),
+            'duration_label': '',
             'errors': [],
+            'error_details': [],
             'warnings': [],
             'total_projects': 0,
             'valid_count': 0,
             'duplicate_count': 0,
+            'identical_count': 0,
+            'conflicting_count': 0,
             'invalid_count': 0,
             'total_milestones': 0,
             'total_tasks': 0,
+            'domain_counts': {code: 0 for code in DomainService.CANONICAL_CODES},
+            'domain_breakdown': [],
             'projects': [],
             'parsed_projects': [],
         }
 
         if raw_content is None or not str(raw_content).strip():
             result['errors'].append('Uploaded JSON file is empty.')
+            result['error_details'].append({'project_code': 'FILE', 'field': 'file', 'reason': 'Uploaded JSON file is empty.'})
             return result
 
         if len(raw_content.encode('utf-8')) > MAX_JSON_BYTES:
             result['errors'].append('JSON file exceeds maximum allowed size of 5 MB.')
+            result['error_details'].append({'project_code': 'FILE', 'field': 'size', 'reason': 'JSON file exceeds 5 MB limit.'})
             return result
 
         try:
             data = json.loads(raw_content)
         except json.JSONDecodeError as je:
-            result['errors'].append(f'Invalid JSON syntax at line {je.lineno}, column {je.colno}: {je.msg}.')
+            msg = f'Invalid JSON syntax at line {je.lineno}, column {je.colno}: {je.msg}.'
+            result['errors'].append(msg)
+            result['error_details'].append({'project_code': 'FILE', 'field': 'json', 'reason': msg})
             return result
 
         if not isinstance(data, dict):
@@ -296,20 +388,29 @@ class ProjectJsonService:
 
         schema_ver = str(data.get('schema_version') or '').strip()
         if schema_ver != SCHEMA_VERSION:
-            result['errors'].append(f"Unsupported or missing 'schema_version'. Expected '{SCHEMA_VERSION}', got '{schema_ver or 'None'}'.")
+            msg = f"Unsupported or missing 'schema_version'. Expected '{SCHEMA_VERSION}', got '{schema_ver or 'None'}'."
+            result['errors'].append(msg)
+            result['error_details'].append({'project_code': 'FILE', 'field': 'schema_version', 'reason': msg})
             return result
 
         selected_dur_int = cls._coerce_duration_months(selected_duration)
         top_dur_int = cls._coerce_duration_months(data.get('duration_months'))
         if data.get('duration_months') is not None and top_dur_int is None:
-            result['errors'].append("Top-level 'duration_months' must be strictly 1 or 3.")
+            msg = "Top-level 'duration_months' must be strictly 1 or 3."
+            result['errors'].append(msg)
+            result['error_details'].append({'project_code': 'FILE', 'field': 'duration_months', 'reason': msg})
             return result
 
         if selected_dur_int and top_dur_int and top_dur_int != selected_dur_int:
-            result['errors'].append(
-                f"Duration mismatch: Selected '{selected_dur_int} Month' upload track, but JSON specifies 'duration_months': {top_dur_int}."
-            )
+            msg = f"Duration mismatch: Selected '{selected_dur_int} Month' upload track, but JSON specifies 'duration_months': {top_dur_int}."
+            result['errors'].append(msg)
+            result['error_details'].append({'project_code': 'FILE', 'field': 'duration_months', 'reason': msg})
             return result
+
+        effective_file_dur = top_dur_int or selected_dur_int
+        if effective_file_dur:
+            result['duration_months'] = effective_file_dur
+            result['duration_label'] = f"{effective_file_dur} Month{'s' if effective_file_dur > 1 else ''}"
 
         raw_projects = data.get('projects')
         if not isinstance(raw_projects, list) or len(raw_projects) == 0:
@@ -344,6 +445,7 @@ class ProjectJsonService:
             raw_code = str(proj.get('project_code') or proj.get('problem_id') or '').strip().upper()
             title = str(proj.get('title') or proj.get('project_title') or '').strip()
             domain = str(proj.get('domain') or '').strip()
+            canonical_domain = DomainService.normalize_domain(domain)
             difficulty = str(proj.get('difficulty') or proj.get('level') or '').strip()
             description = str(proj.get('description') or '').strip()
             problem_statement = str(proj.get('problem_statement') or '').strip()
@@ -351,30 +453,43 @@ class ProjectJsonService:
             p_dur_int = cls._coerce_duration_months(proj.get('duration_months'))
             expected_dur = selected_dur_int or top_dur_int or p_dur_int
 
+            def _add_p_err(field_name: str, msg: str):
+                p_errors.append(msg)
+                result['error_details'].append({
+                    'project_code': raw_code or f'PROJECT-{p_idx}',
+                    'field': field_name,
+                    'reason': msg,
+                })
+
             if not raw_code:
-                p_errors.append(f'Project #{p_idx}: missing project_code.')
+                _add_p_err('project_code', f'Project #{p_idx}: missing project_code.')
             elif raw_code in seen_codes_in_file:
-                p_errors.append(f"Duplicate project_code '{raw_code}' inside uploaded JSON file (first appeared at project #{seen_codes_in_file[raw_code]}).")
+                _add_p_err('project_code', f"Duplicate project_code '{raw_code}' inside uploaded JSON file (first appeared at project #{seen_codes_in_file[raw_code]}).")
             else:
                 seen_codes_in_file[raw_code] = p_idx
 
             if not title:
-                p_errors.append(f'Project {raw_code or p_idx}: title is required.')
+                _add_p_err('title', f'Project {raw_code or p_idx}: title is required.')
             if not domain:
-                p_errors.append(f'Project {raw_code or p_idx}: domain is required.')
+                _add_p_err('domain', f'Project {raw_code or p_idx}: domain is required.')
+            elif not canonical_domain:
+                _add_p_err(
+                    'domain',
+                    f"Project {raw_code or p_idx}: unsupported domain '{domain}'. Allowed canonical domains: AI & ML (AIML), Full Stack Development (FULLSTACK), App Development (APPDEV), Data Analytics (DATA_ANALYTICS)."
+                )
             if not difficulty or difficulty.lower() not in ALLOWED_DIFFICULTIES:
-                p_errors.append(f"Project {raw_code or p_idx}: difficulty must be one of Beginner, Intermediate, Advanced.")
+                _add_p_err('difficulty', f"Project {raw_code or p_idx}: difficulty must be one of Beginner, Intermediate, Advanced.")
             if not description:
-                p_errors.append(f'Project {raw_code or p_idx}: description is required.')
+                _add_p_err('description', f'Project {raw_code or p_idx}: description is required.')
             if not problem_statement:
-                p_errors.append(f'Project {raw_code or p_idx}: problem_statement is required.')
+                _add_p_err('problem_statement', f'Project {raw_code or p_idx}: problem_statement is required.')
 
             if p_dur_int is None:
-                p_errors.append(f"Project {raw_code or p_idx}: 'duration_months' must be 1 or 3.")
+                _add_p_err('duration_months', f"Project {raw_code or p_idx}: 'duration_months' must be 1 or 3.")
             elif top_dur_int and p_dur_int != top_dur_int:
-                p_errors.append(f"Project {raw_code or p_idx}: project duration_months ({p_dur_int}) does not match file duration_months ({top_dur_int}).")
+                _add_p_err('duration_months', f"Project {raw_code or p_idx}: project duration_months ({p_dur_int}) does not match file duration_months ({top_dur_int}).")
             elif selected_dur_int and p_dur_int != selected_dur_int:
-                p_errors.append(f"Project {raw_code or p_idx}: project duration_months ({p_dur_int}) does not match selected {selected_dur_int}-Month track.")
+                _add_p_err('duration_months', f"Project {raw_code or p_idx}: project duration_months ({p_dur_int}) does not match selected {selected_dur_int}-Month track.")
 
             # Validate string lists
             def _validate_str_list(field_name: str, val: Any, required: bool = True) -> List[str]:
@@ -542,18 +657,55 @@ class ProjectJsonService:
 
             existing = Project.query.filter(db.func.upper(Project.project_code) == raw_code).first() if raw_code else None
             is_dup = existing is not None
+            canonical_display = DomainService.get_display_name(canonical_domain) if canonical_domain else domain
+
+            norm_sorted_weeks = sorted(normalized_weeks, key=lambda x: x['week_number'])
+            diff_norm = difficulty.title() if difficulty.lower() in ('beginner', 'intermediate', 'advanced', 'easy', 'medium', 'hard') else difficulty
+            temp_item = {
+                'project_code': raw_code,
+                'title': title,
+                'domain': canonical_display,
+                'canonical_domain': canonical_domain,
+                'difficulty': diff_norm,
+                'duration_months': p_dur_int or expected_dur or 1,
+                'duration_weeks': 4 if (p_dur_int or expected_dur or 1) == 1 else 12,
+                'description': description,
+                'problem_statement': problem_statement,
+                'objectives': objectives,
+                'technology_stack': tech_stack,
+                'prerequisites': prerequisites,
+                'expected_deliverables': expected_deliverables,
+                'weeks': norm_sorted_weeks,
+            }
+            content_hash = cls._compute_content_hash(temp_item) if not p_errors else None
+            is_identical = False
+            is_conflicting = False
+            if is_dup and content_hash:
+                existing_hash = cls._compute_existing_project_hash(existing)
+                if existing_hash == content_hash:
+                    is_identical = True
+                else:
+                    is_conflicting = True
 
             if p_errors:
                 status_label = 'invalid'
                 result['invalid_count'] += 1
                 result['errors'].extend(p_errors)
             elif is_dup:
-                status_label = 'duplicate'
+                status_label = 'duplicate_identical' if is_identical else 'duplicate_conflicting'
                 result['duplicate_count'] += 1
-                result['warnings'].append(f"Project '{raw_code}' already exists in database.")
+                if is_identical:
+                    result['identical_count'] += 1
+                    result['warnings'].append(f"Project '{raw_code}' matches existing project (will be skipped safely).")
+                else:
+                    result['conflicting_count'] += 1
+                    result['warnings'].append(f"Project '{raw_code}' conflicts with existing definition (requires explicit update confirmation).")
             else:
                 status_label = 'valid'
                 result['valid_count'] += 1
+
+            if canonical_domain in result['domain_counts']:
+                result['domain_counts'][canonical_domain] += 1
 
             result['total_milestones'] += len(raw_milestones) if isinstance(raw_milestones, list) else 0
             result['total_tasks'] += proj_tasks_count
@@ -564,17 +716,21 @@ class ProjectJsonService:
                 'problem_id': raw_code or f'PROJECT-{p_idx}',
                 'title': title,
                 'project_title': title,
-                'domain': domain,
+                'domain': canonical_display,
+                'raw_domain': domain,
+                'canonical_domain': canonical_domain,
                 'difficulty': difficulty or 'Intermediate',
                 'level': difficulty or 'Intermediate',
                 'duration_months': p_dur_int or expected_dur or 1,
                 'duration_label': f"{p_dur_int or expected_dur or 1} Month{'s' if (p_dur_int or expected_dur or 1) > 1 else ''}",
-                'total_weeks': len(normalized_weeks),
+                'total_weeks': len(norm_sorted_weeks),
                 'milestones_count': len(raw_milestones) if isinstance(raw_milestones, list) else 0,
                 'total_tasks': proj_tasks_count,
                 'tasks_count': proj_tasks_count,
                 'status': status_label,
                 'is_duplicate': is_dup,
+                'is_identical': is_identical,
+                'is_conflicting': is_conflicting,
                 'existing_project_id': existing.id if existing else None,
                 'existing_project_code': existing.project_code if existing else None,
                 'errors': p_errors,
@@ -589,34 +745,33 @@ class ProjectJsonService:
                         'tasks_count': len(w['tasks']),
                         'tasks': [f"[{t['task_code']}] {t['title']}" for t in w['tasks']],
                     }
-                    for w in sorted(normalized_weeks, key=lambda x: x['week_number'])
+                    for w in norm_sorted_weeks
                 ],
             }
             result['projects'].append(preview_entry)
 
             if not p_errors:
-                result['parsed_projects'].append({
-                    'project_code': raw_code,
-                    'title': title,
-                    'domain': domain,
-                    'difficulty': difficulty.title() if difficulty.lower() in ('beginner', 'intermediate', 'advanced', 'easy', 'medium', 'hard') else difficulty,
-                    'duration_months': p_dur_int or expected_dur or 1,
-                    'duration_weeks': 4 if (p_dur_int or expected_dur or 1) == 1 else 12,
-                    'description': description,
-                    'problem_statement': problem_statement,
-                    'objectives': objectives,
-                    'technology_stack': tech_stack,
-                    'prerequisites': prerequisites,
-                    'expected_deliverables': expected_deliverables,
-                    'weeks': sorted(normalized_weeks, key=lambda x: x['week_number']),
+                temp_item.update({
                     'total_tasks': proj_tasks_count,
                     'source_json': json.dumps(proj),
                     'source_json_name': filename,
+                    'content_hash': content_hash,
                     'is_duplicate': is_dup,
+                    'is_identical': is_identical,
+                    'is_conflicting': is_conflicting,
                     'existing_project_id': existing.id if existing else None,
                     'existing_project_code': existing.project_code if existing else None,
                 })
+                result['parsed_projects'].append(temp_item)
 
+        result['domain_breakdown'] = [
+            {
+                'canonical': code,
+                'label': DomainService.get_display_name(code),
+                'count': result['domain_counts'].get(code, 0),
+            }
+            for code in DomainService.CANONICAL_CODES
+        ]
         result['valid'] = (result['invalid_count'] == 0 and len(result['errors']) == 0)
         result['success'] = result['valid']
         return result
@@ -687,6 +842,8 @@ class ProjectJsonService:
                         raise ValueError(f"Existing project {item['project_code']} could not be located.")
                     project.title = item['title']
                     project.domain = item['domain']
+                    project.canonical_domain = item.get('canonical_domain')
+                    project.content_hash = item.get('content_hash')
                     project.difficulty = item['difficulty']
                     project.description = item['description']
                     project.problem_statement = item['problem_statement']
@@ -717,6 +874,8 @@ class ProjectJsonService:
                         project_code=item['project_code'],
                         title=item['title'],
                         domain=item['domain'],
+                        canonical_domain=item.get('canonical_domain'),
+                        content_hash=item.get('content_hash'),
                         description=item['description'],
                         problem_statement=item['problem_statement'],
                         expected_outcome='; '.join(item['expected_deliverables']),
@@ -787,16 +946,25 @@ class ProjectJsonService:
                     action_mode=mode.upper(),
                 ))
 
+            affected_all = imported_projects + updated_projects
             if admin_user:
+                short_target_id = (
+                    affected_all[0].project_code[:48]
+                    if len(affected_all) == 1
+                    else f"batch:{len(affected_all)}"
+                )
                 db.session.add(AuditLog(
                     actor_id=admin_user.id,
                     actor_role=admin_user.role,
                     action='BATCH_IMPORT_PROJECTS_JSON',
                     target_entity='projects',
-                    target_id=','.join(p.project_code for p in (imported_projects + updated_projects)),
+                    target_id=short_target_id,
                     details_json=json.dumps({
                         'filename': filename,
                         'mode': mode,
+                        'created_count': len(imported_projects),
+                        'updated_count': len(updated_projects),
+                        'skipped_count': len(skipped_codes),
                         'imported_codes': [p.project_code for p in imported_projects],
                         'updated_codes': [p.project_code for p in updated_projects],
                         'skipped_codes': skipped_codes,
@@ -810,6 +978,10 @@ class ProjectJsonService:
                 'imported': imported_projects,
                 'updated': updated_projects,
                 'skipped': skipped_codes,
+                'created_count': len(imported_projects),
+                'updated_count': len(updated_projects),
+                'skipped_count': len(skipped_codes),
+                'rejected_count': 0,
             }
         except Exception as exc:
             db.session.rollback()

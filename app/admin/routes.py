@@ -303,8 +303,8 @@ def employees_list():
         students_query = students_query.filter(Internship.status == 'COMPLETED')
     elif status_filter == 'on_hold':
         students_query = students_query.filter(Internship.status == 'ON_HOLD')
-    elif status_filter == 'awaiting_allocation':
-        students_query = students_query.filter(Internship.allocation_status == 'AWAITING_ALLOCATION')
+    elif status_filter in ('awaiting_allocation', 'pending_allocation'):
+        students_query = students_query.filter(Internship.allocation_status.in_(['PENDING_ALLOCATION', 'AWAITING_ALLOCATION']))
     else:
         students_query = students_query.filter(Internship.status.in_(['ACTIVE', 'COMPLETED', 'ON_HOLD']))
 
@@ -435,15 +435,25 @@ def employees_list():
             )
             department_options.add(dom)
 
-    # Apply secondary filters (department, project assignment status, progress range)
+    # Apply secondary filters (canonical domain / department, project assignment status, progress range)
+    from app.services.domain_service import DomainService
+    dept_filter_canon = DomainService.normalize_domain(department_filter) if department_filter else None
+
     filtered_students = []
     for s in unique_students:
         intern = s._preloaded_active_internship
         assign = intern._preloaded_active_assignment if intern else None
         pct = getattr(intern, '_calc_progress', 0) if intern else 0
+        emp_canon = intern.effective_canonical_domain if intern else DomainService.normalize_domain(s._domain_label)
+        s._canonical_domain = emp_canon
+        s._canonical_domain_display = DomainService.get_display_name(emp_canon) if emp_canon else 'Review Required'
 
-        if department_filter and (s._domain_label or '').lower() != department_filter.lower():
-            continue
+        if department_filter:
+            if dept_filter_canon:
+                if emp_canon != dept_filter_canon:
+                    continue
+            elif (s._domain_label or '').lower() != department_filter.lower():
+                continue
         if project_status_filter == 'assigned' and not assign:
             continue
         if project_status_filter == 'unassigned' and assign:
@@ -529,6 +539,8 @@ def employees_list():
         current_duration=duration,
         current_status=status_filter,
         current_department=department_filter,
+        current_domain_canon=dept_filter_canon,
+        canonical_domains=DomainService.supported_domains_reference(),
         current_project_status=project_status_filter,
         current_progress=progress_filter,
         department_options=sorted(department_options),
@@ -547,6 +559,39 @@ def employees_list():
         total_filtered=total_filtered,
         total_pages=total_pages,
     )
+
+
+@admin_bp.route('/employees/<int:student_id>/update-domain', methods=['POST'])
+@login_required
+def update_employee_domain(student_id):
+    """Allow an authorized admin to classify an employee's missing/unknown domain cleanly into one of the 4 canonical domains."""
+    require_admin_role()
+    from app.services.domain_service import DomainService
+
+    student = Student.query.get_or_404(student_id)
+    internship = student.active_internship
+    if not internship:
+        flash('Employee has no active internship record.', 'danger')
+        return redirect(request.referrer or url_for('admin.employees_list'))
+
+    raw_domain = request.form.get('domain', '').strip()
+    canon = DomainService.normalize_domain(raw_domain)
+    if not canon:
+        flash(f'Unsupported domain "{raw_domain}". Choose AI & ML, Full Stack Development, App Development, or Data Analytics.', 'danger')
+        return redirect(request.referrer or url_for('admin.employees_list'))
+
+    internship.canonical_domain = canon
+    if not internship.domain:
+        internship.domain = DomainService.get_display_name(canon)
+    internship.domain_review_required = False
+    assign = internship.active_assignment
+    if assign and assign.project:
+        internship.domain_mismatch_flag = (assign.project.effective_canonical_domain != canon)
+    else:
+        internship.domain_mismatch_flag = False
+    db.session.commit()
+    flash(f'Domain classified as {DomainService.get_display_name(canon)} ({canon}) for {student.user.full_name}.', 'success')
+    return redirect(request.referrer or url_for('admin.employees_list'))
 
 
 @admin_bp.route('/employees/<int:student_id>/reassign-project', methods=['POST'])
@@ -1274,8 +1319,19 @@ def projects_list():
     if duration in ['1', '3']:
         projects_query = projects_query.filter(Project.duration_months == int(duration))
 
+    from app.services.domain_service import DomainService
+    domain_filter_canon = DomainService.normalize_domain(domain_filter) if domain_filter else None
+
     if domain_filter:
-        projects_query = projects_query.filter(Project.domain.ilike(domain_filter))
+        if domain_filter_canon:
+            projects_query = projects_query.filter(
+                db.or_(
+                    Project.canonical_domain == domain_filter_canon,
+                    Project.domain.ilike(f'%{domain_filter}%')
+                )
+            )
+        else:
+            projects_query = projects_query.filter(Project.domain.ilike(domain_filter))
 
     if query:
         search = f'%{query}%'
@@ -1283,11 +1339,14 @@ def projects_list():
             db.or_(
                 Project.project_code.ilike(search),
                 Project.title.ilike(search),
-                Project.domain.ilike(search)
+                Project.domain.ilike(search),
+                Project.canonical_domain.ilike(search)
             )
         )
 
     filtered_projects = projects_query.order_by(Project.id.desc()).all()
+    if domain_filter and domain_filter_canon:
+        filtered_projects = [p for p in filtered_projects if p.effective_canonical_domain == domain_filter_canon]
     total_filtered = len(filtered_projects)
     total_pages = max(1, (total_filtered + per_page - 1) // per_page)
     page = min(page, total_pages)
@@ -1408,7 +1467,25 @@ def projects_list():
     emp_3m_demand = sum(1 for _, d in active_emp_rows if d == 3)
     active_1m_projects = sum(1 for p in all_projects if p.duration_months == 1 and p.is_active)
     active_3m_projects = sum(1 for p in all_projects if p.duration_months == 3 and p.is_active)
-    awaiting_alloc_count = Internship.query.filter_by(allocation_status='AWAITING_ALLOCATION', status='ACTIVE').count()
+    awaiting_alloc_count = Internship.query.filter(
+        Internship.allocation_status.in_(['PENDING_ALLOCATION', 'AWAITING_ALLOCATION']),
+        Internship.status == 'ACTIVE'
+    ).count()
+
+    # 8 Independent Project Pools matrix (4 canonical domains x 2 durations)
+    pool_matrix = []
+    for d_ref in DomainService.supported_domains_reference():
+        c_code = d_ref['canonical']
+        p_1m = [p for p in all_projects if p.duration_months == 1 and p.effective_canonical_domain == c_code]
+        p_3m = [p for p in all_projects if p.duration_months == 3 and p.effective_canonical_domain == c_code]
+        pool_matrix.append({
+            'canonical': c_code,
+            'label': d_ref['display'],
+            'count_1m': len(p_1m),
+            'unused_1m': sum(1 for p in p_1m if total_assign_map.get(p.id, 0) == 0),
+            'count_3m': len(p_3m),
+            'unused_3m': sum(1 for p in p_3m if total_assign_map.get(p.id, 0) == 0),
+        })
 
     allocation_health = {
         'emp_1m_demand': emp_1m_demand,
@@ -1418,6 +1495,7 @@ def projects_list():
         'awaiting_alloc_count': awaiting_alloc_count,
         'low_1m_inventory': emp_1m_demand > active_1m_projects,
         'low_3m_inventory': emp_3m_demand > active_3m_projects,
+        'pool_matrix': pool_matrix,
     }
     domain_options = sorted({p.domain for p in all_projects if p.domain})
 
@@ -1427,6 +1505,8 @@ def projects_list():
         search_query=query,
         current_duration=duration,
         current_domain=domain_filter,
+        current_domain_canon=domain_filter_canon,
+        canonical_domains=DomainService.supported_domains_reference(),
         current_status=status_filter,
         domain_options=domain_options,
         count_1m=count_1m,
@@ -1554,10 +1634,13 @@ def create_project():
         obj_list = [o.strip() for o in objectives_raw.split('\n') if o.strip()]
 
         try:
+            from app.services.domain_service import DomainService
+            canon_domain = DomainService.normalize_domain(domain)
             project = Project(
                 project_code=project_code,
                 title=title,
-                domain=domain,
+                domain=DomainService.get_display_name(canon_domain) if canon_domain else domain,
+                canonical_domain=canon_domain,
                 description=description,
                 problem_statement=problem_statement,
                 expected_outcome=expected_outcome,
@@ -1642,6 +1725,7 @@ def create_project():
 @admin_bp.route('/upload-tasks')
 @login_required
 def upload_tasks():
+    from app.services.domain_service import DomainService
     from app.services.project_json_service import render_template_json
     recent_imports = TaskImportHistory.query.order_by(TaskImportHistory.id.desc()).limit(25).all()
     total_projects = Project.query.count()
@@ -1651,6 +1735,7 @@ def upload_tasks():
         total_projects=total_projects,
         template_1m_json=render_template_json(1),
         template_3m_json=render_template_json(3),
+        supported_domains=DomainService.supported_domains_reference(),
     )
 
 
@@ -1763,14 +1848,17 @@ def validate_task_upload():
             'error': 'File encoding error: The file is not a valid UTF-8 encoded text file.'
         }), 400
     except Exception as e:
-        logger.exception("Error validating task plan JSON")
+        import uuid
+        err_ref = f"ERR-VAL-{uuid.uuid4().hex[:8].upper()}"
+        logger.exception("Error validating task plan JSON [%s]", err_ref)
         return jsonify({
             'success': False,
             'valid': False,
-            'errors': ['Task plan validation failed due to a server error.'],
+            'error_ref': err_ref,
+            'errors': [f'Task plan validation failed due to a server error (Ref: {err_ref}).'],
             'warnings': [],
             'preview': None,
-            'error': 'Task plan validation failed due to a server error.'
+            'error': f'Task plan validation failed due to a server error (Ref: {err_ref}).'
         }), 500
 
 
@@ -1838,8 +1926,18 @@ def import_task_upload():
             })
 
         v1_val = parsed_payload.get('v1_validation', {}) if parsed_payload.get('is_v1_batch') else {}
-        imported_count = len(v1_val.get('parsed_projects', [])) if parsed_payload.get('is_v1_batch') else 1
-        if project:
+        batch_commit = parsed_payload.get('batch_commit_result', {}) if parsed_payload.get('is_v1_batch') else {}
+        created_cnt = batch_commit.get('created_count', 1 if project else 0)
+        updated_cnt = batch_commit.get('updated_count', 0)
+        skipped_cnt = batch_commit.get('skipped_count', 0)
+        rejected_cnt = batch_commit.get('rejected_count', 0)
+        imported_count = created_cnt + updated_cnt
+        if parsed_payload.get('is_v1_batch'):
+            flash(
+                f'JSON Import Complete: {created_cnt} created, {updated_cnt} updated, {skipped_cnt} skipped, {rejected_cnt} rejected.',
+                'success' if (created_cnt + updated_cnt) > 0 else 'info'
+            )
+        elif project:
             flash(f'Task plan "{project.title}" ({project.project_code}) {action_type.lower()} successfully!', 'success')
         else:
             flash('Duplicate projects skipped safely. No existing projects overwritten.', 'info')
@@ -1850,6 +1948,10 @@ def import_task_upload():
             'project_id': project.id if project else None,
             'project_code': project.project_code if project else None,
             'imported_count': imported_count,
+            'created_count': created_cnt,
+            'updated_count': updated_cnt,
+            'skipped_count': skipped_cnt,
+            'rejected_count': rejected_cnt,
             'action': action_type,
             'redirect_url': url_for('admin.projects_list')
         })
@@ -1862,20 +1964,33 @@ def import_task_upload():
             'is_duplicate': True
         }), 400
     except Exception as e:
-        logger.exception("Error importing task plan JSON")
+        import uuid
+        db.session.rollback()
+        err_ref = f"ERR-IMP-{uuid.uuid4().hex[:8].upper()}"
+        logger.exception("Error importing task plan JSON [%s]", err_ref)
         return jsonify({
             'success': False,
             'valid': False,
-            'errors': ['Task plan could not be imported due to an internal server error.'],
-            'error': 'Task plan could not be imported. No changes were made.'
+            'error_ref': err_ref,
+            'errors': [f'Task plan could not be imported due to an internal server error (Reference ID: {err_ref}).'],
+            'error': f'Task plan could not be imported (Reference ID: {err_ref}). No changes were made.'
         }), 500
 
 
 @admin_bp.route('/task-imports')
 @login_required
 def task_imports_history():
+    from app.services.domain_service import DomainService
+    from app.services.project_json_service import render_template_json
     imports = TaskImportHistory.query.order_by(TaskImportHistory.id.desc()).all()
-    return render_template('admin/upload_tasks.html', recent_imports=imports, total_projects=Project.query.count())
+    return render_template(
+        'admin/upload_tasks.html',
+        recent_imports=imports,
+        total_projects=Project.query.count(),
+        template_1m_json=render_template_json(1),
+        template_3m_json=render_template_json(3),
+        supported_domains=DomainService.supported_domains_reference(),
+    )
 
 
 # ─── Edit Project ─────────────────────────────────────────────────────────────
@@ -1886,9 +2001,13 @@ def edit_project(project_id):
     project = Project.query.get_or_404(project_id)
 
     if request.method == 'POST':
+        from app.services.domain_service import DomainService
         # Project ID is immutable and cannot be changed!
         project.title = request.form.get('title', project.title).strip()
-        project.domain = request.form.get('domain', project.domain).strip()
+        raw_dom = request.form.get('domain', project.domain).strip()
+        canon_dom = DomainService.normalize_domain(raw_dom)
+        project.domain = DomainService.get_display_name(canon_dom) if canon_dom else raw_dom
+        project.canonical_domain = canon_dom
         project.description = request.form.get('description', project.description).strip()
         project.problem_statement = request.form.get('problem_statement', project.problem_statement or '').strip()
         project.expected_outcome = request.form.get('expected_outcome', project.expected_outcome or '').strip()
@@ -2063,6 +2182,7 @@ def assign_tasks():
 @admin_bp.route('/employees/<int:student_id>/assign-project', methods=['GET', 'POST'])
 @login_required
 def assign_project_to_student(student_id):
+    from app.services.domain_service import DomainService
     student = Student.query.get_or_404(student_id)
     internship = student.active_internship
 
@@ -2071,16 +2191,26 @@ def assign_project_to_student(student_id):
         return redirect(url_for('admin.assign_tasks'))
 
     student_duration_months = internship.plan.duration_months if internship.plan else 1
+    emp_raw_domain = internship.effective_domain
+    emp_canon_domain = internship.effective_canonical_domain
 
-    # Fetch active projects matching duration
-    projects = Project.query.filter_by(
-        duration_months=student_duration_months,
-        is_active=True
+    # Fetch active non-archived projects matching duration AND strict canonical domain
+    base_projects = Project.query.filter(
+        Project.duration_months == student_duration_months,
+        Project.is_active == True,
+        db.or_(Project.is_archived == False, Project.is_archived.is_(None)),
     ).order_by(Project.id.desc()).all()
+
+    if emp_canon_domain:
+        projects = [p for p in base_projects if p.effective_canonical_domain == emp_canon_domain]
+    elif emp_raw_domain and emp_raw_domain.strip() and DomainService.normalize_domain(emp_raw_domain) is None and (internship.domain or internship.domain_review_required):
+        projects = []
+    else:
+        projects = base_projects
 
     existing_assignment = internship.active_assignment
 
-    # Calculate availability for each project for this student's college
+    # Calculate usage & availability for each eligible project
     for p in projects:
         conflict_assignment = db.session.query(ProjectAssignment)\
             .join(Internship, ProjectAssignment.internship_id == Internship.id)\
@@ -2117,17 +2247,31 @@ def assign_project_to_student(student_id):
 
         project = Project.query.get_or_404(project_id)
 
-        # 1. Check if project is active
-        if not project.is_active:
+        # 1. Check if project is active & not archived
+        if not project.is_active or getattr(project, 'is_archived', False):
             flash(f'Project "{project.title}" is currently inactive and cannot be assigned.', 'danger')
             return redirect(url_for('admin.assign_project_to_student', student_id=student.id))
 
-        # 2. Check duration compatibility
+        # 2. Check duration compatibility (unbypassable)
         if project.duration_months != student_duration_months:
             flash(f'Project duration ({project.duration_months} Month) does not match student internship duration ({student_duration_months} Month).', 'danger')
             return redirect(url_for('admin.assign_project_to_student', student_id=student.id))
 
-        # 3. CRITICAL VALIDATION: Project Uniqueness by College for Active Assignments
+        # 3. Check strict canonical domain compatibility (unbypassable, even for admins!)
+        proj_canon = project.effective_canonical_domain
+        if emp_canon_domain:
+            if not proj_canon or proj_canon != emp_canon_domain:
+                flash(
+                    f'Cross-domain assignment rejected: Employee domain ({DomainService.get_display_name(emp_canon_domain)}) '
+                    f'does not match project domain ({project.canonical_domain_display}).',
+                    'danger'
+                )
+                return redirect(url_for('admin.assign_project_to_student', student_id=student.id))
+        elif internship.domain or internship.domain_review_required:
+            flash('Employee registered domain is unrecognized or missing. Resolve employee domain first.', 'danger')
+            return redirect(url_for('admin.assign_project_to_student', student_id=student.id))
+
+        # 4. CRITICAL VALIDATION: Project Uniqueness by College for Active Assignments
         conflict = db.session.query(ProjectAssignment)\
             .join(Internship, ProjectAssignment.internship_id == Internship.id)\
             .join(Student, Internship.student_id == Student.id)\
@@ -2155,12 +2299,17 @@ def assign_project_to_student(student_id):
                     internship.mentor_id = mentor.id
 
             # Create new ProjectAssignment
+            from app.services.problem_allocation_service import ProblemAllocationService
             assignment = ProjectAssignment(
                 internship_id=internship.id,
                 project_id=project.id,
                 assigned_by=current_user.id,
                 deadline=deadline or internship.end_date,
                 status='IN_PROGRESS',
+                is_active=True,
+                is_primary=True,
+                project_version=getattr(project, 'version', 1) or 1,
+                project_snapshot_json=ProblemAllocationService._build_project_snapshot(project),
                 description=f'Project assigned by {current_user.full_name} on {datetime.utcnow().strftime("%d %b %Y")}'
             )
             db.session.add(assignment)
@@ -2223,9 +2372,14 @@ def assign_project_to_student(student_id):
             )
             db.session.add(audit)
 
-            # Update internship stage
+            # Update internship stage & allocation integrity status
             internship.current_stage = 'Week 1 Requirement & Architecture'
             internship.progress_percent = 0
+            internship.allocation_status = 'ALLOCATED'
+            internship.domain_mismatch_flag = False
+            internship.domain_review_required = False
+            if project.effective_canonical_domain and not internship.canonical_domain:
+                internship.canonical_domain = project.effective_canonical_domain
 
             db.session.commit()
             flash(f'Project "{project.title}" ({project.project_code}) successfully assigned to {student.user.full_name}. Week 1 is AVAILABLE.', 'success')

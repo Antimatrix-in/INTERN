@@ -447,7 +447,7 @@ class UploadTasksAndAllocationTestCase(unittest.TestCase):
                 candidate_name="No Pool Candidate",
                 candidate_email="nopool@example.com",
                 college_name="Indian Institute of Technology Madras",
-                applied_role="3 Month Professional Data Scientist",
+                applied_role="3 Month Professional Data Analytics",
                 status="APPROVED"
             )
             db.session.add(app_rec)

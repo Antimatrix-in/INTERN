@@ -394,13 +394,13 @@ class Phase5ManagementAllocationJsonTestCase(unittest.TestCase):
             _, _, intern_3m = self._create_employee('AM-INT-D3', 'AIM2026D003', 'Three Month AI', 'd3@test.com', duration_months=3, domain='AI/ML')
             assign_3m, _ = ProblemAllocationService.allocate_for_internship(intern_3m, allow_controlled_reuse=True)
             self.assertIsNone(assign_3m)
-            self.assertEqual(intern_3m.allocation_status, 'AWAITING_ALLOCATION')
+            self.assertEqual(intern_3m.allocation_status, 'PENDING_ALLOCATION')
 
             # 2) 1-Month Android employee must NOT silently receive an AI/ML project
             _, _, intern_and = self._create_employee('AM-INT-AND', 'AIM2026AND1', 'Android Intern', 'and@test.com', duration_months=1, domain='Android')
             assign_and, _ = ProblemAllocationService.allocate_for_internship(intern_and, allow_controlled_reuse=True)
             self.assertIsNone(assign_and)
-            self.assertEqual(intern_and.allocation_status, 'AWAITING_ALLOCATION')
+            self.assertEqual(intern_and.allocation_status, 'PENDING_ALLOCATION')
 
             # 3) Single eligible project controlled reuse when 2 same-domain 1M interns enroll
             _, _, ai_1 = self._create_employee('AM-INT-AI1', 'AIM2026AI01', 'AI One', 'ai1@test.com', duration_months=1, domain='AI/ML')
@@ -444,7 +444,7 @@ class Phase5ManagementAllocationJsonTestCase(unittest.TestCase):
 
             intern = Internship.query.filter_by(internship_no=res['issuance']['employee_id']).first()
             self.assertIsNotNone(intern)
-            self.assertEqual(intern.allocation_status, 'AWAITING_ALLOCATION')
+            self.assertEqual(intern.allocation_status, 'PENDING_ALLOCATION')
             self.assertIsNone(intern.active_assignment)
 
             # Adding a Blockchain project later then running retry_activation_email must NOT allocate!
@@ -454,7 +454,7 @@ class Phase5ManagementAllocationJsonTestCase(unittest.TestCase):
             retry_res = CandidateOnboardingService.retry_activation_email('CAND-UNIQ-1', admin_user=admin)
             self.assertTrue(retry_res['success'])
             db.session.refresh(intern)
-            self.assertEqual(intern.allocation_status, 'AWAITING_ALLOCATION')
+            self.assertEqual(intern.allocation_status, 'PENDING_ALLOCATION')
             self.assertIsNone(intern.active_assignment)
 
     # ─── 4. Downloadable JSON Templates & Multi-Project Validated Importer ───

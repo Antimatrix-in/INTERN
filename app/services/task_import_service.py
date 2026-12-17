@@ -80,9 +80,14 @@ class TaskImportService:
                 'total_projects': v1_res['total_projects'],
                 'valid_count': v1_res['valid_count'],
                 'duplicate_count': v1_res['duplicate_count'],
+                'identical_count': v1_res['identical_count'],
+                'conflicting_count': v1_res['conflicting_count'],
                 'invalid_count': v1_res['invalid_count'],
                 'total_milestones': v1_res['total_milestones'],
                 'total_tasks': v1_res['total_tasks'],
+                'domain_counts': v1_res['domain_counts'],
+                'domain_breakdown': v1_res['domain_breakdown'],
+                'error_details': v1_res['error_details'],
                 'projects': v1_res['projects'],
                 'errors': v1_res['errors'],
                 'warnings': v1_res['warnings'],
@@ -90,8 +95,8 @@ class TaskImportService:
                 'problem_id': first_proj.get('project_code', ''),
                 'project_title': first_proj.get('title', ''),
                 'domain': first_proj.get('domain', ''),
-                'duration_label': first_proj.get('duration_label', ''),
-                'duration_months': first_proj.get('duration_months', 1),
+                'duration_label': v1_res.get('duration_label') or first_proj.get('duration_label', ''),
+                'duration_months': v1_res.get('duration_months') or first_proj.get('duration_months', 1),
                 'level': first_proj.get('difficulty', 'Intermediate'),
                 'total_weeks': first_proj.get('total_weeks', 0),
                 'is_duplicate': v1_res['duplicate_count'] > 0,
@@ -554,6 +559,7 @@ class TaskImportService:
                 admin_user=admin_user,
                 duplicate_mode=mode,
             )
+            parsed_payload["batch_commit_result"] = batch_res
             if batch_res.get("cancelled"):
                 return None, "CANCELLED"
             affected = (batch_res.get("imported") or []) + (batch_res.get("updated") or [])
@@ -583,9 +589,11 @@ class TaskImportService:
 
             if existing_project and overwrite:
                 # Update existing project fields
+                from app.services.domain_service import DomainService
                 project = existing_project
                 project.title = project_title
                 project.domain = domain
+                project.canonical_domain = DomainService.normalize_domain(domain)
                 project.description = parsed_payload.get("objective") or parsed_payload.get("problem_statement") or f"{duration_months}-Month {domain} Project"
                 project.problem_statement = parsed_payload.get("problem_statement")
                 project.expected_outcome = parsed_payload.get("objective")
@@ -617,10 +625,12 @@ class TaskImportService:
                 action_type = "UPDATED"
             else:
                 # Create brand new Project
+                from app.services.domain_service import DomainService
                 project = Project(
                     project_code=problem_id,
                     title=project_title,
                     domain=domain,
+                    canonical_domain=DomainService.normalize_domain(domain),
                     description=parsed_payload.get("objective") or parsed_payload.get("problem_statement") or f"{duration_months}-Month {domain} Project",
                     problem_statement=parsed_payload.get("problem_statement"),
                     expected_outcome=parsed_payload.get("objective"),

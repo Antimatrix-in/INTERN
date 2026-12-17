@@ -88,7 +88,16 @@
         <div style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary);">{{ student.department.name if student.department else 'N/A' }} ({{ student.degree }})</div>
       </div>
       <div>
-        <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.25rem;">Internship Track & Duration</div>
+        <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.25rem;">Registered Internship Domain</div>
+        <div style="font-size: 0.875rem; font-weight: 700; color: #10B981;">
+          {{ internship.canonical_domain_display if internship else 'Review Required' }}
+          {% if internship and internship.effective_domain %}
+          <span style="display: block; font-size: 0.72rem; font-weight: 500; color: var(--text-muted);">Registered: {{ internship.effective_domain }}</span>
+          {% endif %}
+        </div>
+      </div>
+      <div>
+        <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.25rem;">Internship Track &amp; Duration</div>
         <div style="font-size: 0.875rem; font-weight: 700; color: #60A5FA;">
           {{ internship.plan.title if internship and internship.plan else '1 Month Project' }}
           ({{ internship.plan.duration_months if internship and internship.plan else 1 }} Month)
@@ -157,12 +166,14 @@
 
         <!-- Unavailability Reason / Details -->
         <div style="padding-left: 2rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
-          <div style="font-size: 0.75rem; color: var(--text-muted); display: flex; gap: 0.75rem;">
-            <span>{{ p.domain }}</span>
+          <div style="font-size: 0.75rem; color: var(--text-muted); display: flex; gap: 0.75rem; flex-wrap: wrap;">
+            <span>{{ p.canonical_domain_display }}</span>
             <span>•</span>
             <span>{{ p.duration_weeks }} Weeks ({{ p.project_weeks.count() }} Week Plans)</span>
             <span>•</span>
             <span>{{ p.difficulty }}</span>
+            <span>•</span>
+            <span>Usage: <strong>{{ p.total_assignments_count }}</strong>{% if p.total_assignments_count == 0 %} <span style="color:#10B981;">(Unused)</span>{% endif %}</span>
           </div>
 
           {% if not p.is_available_for_student and p.unavailable_reason %}

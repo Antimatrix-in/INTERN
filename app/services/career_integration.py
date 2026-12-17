@@ -345,8 +345,12 @@ class CareerIntegrationService:
 
         internship = Internship.query.filter_by(student_id=student.id, status='ACTIVE').first()
         if not internship:
+            from app.services.domain_service import DomainService
             approved_mentors = get_approved_mentors()
             mentor = approved_mentors[0] if approved_mentors else None
+            canon_dom, dom_rev_req, _, dom_preserved = DomainService.resolve_candidate_domain(
+                app.department_name, app.applied_role
+            )
             internship = Internship(
                 internship_no=assigned_emp_id,
                 student_id=student.id,
@@ -357,7 +361,10 @@ class CareerIntegrationService:
                 end_date=end_dt.strftime('%d %b %Y'),
                 progress_percent=0,
                 current_stage='Week 1 Understanding & Setup',
-                mentor_id=mentor.id if mentor else None
+                mentor_id=mentor.id if mentor else None,
+                domain=dom_preserved or app.applied_role,
+                canonical_domain=canon_dom,
+                domain_review_required=dom_rev_req,
             )
             db.session.add(internship)
             db.session.flush()
@@ -366,7 +373,7 @@ class CareerIntegrationService:
         allocated_problem = None
         existing_assignment = internship.active_assignment
         if not existing_assignment:
-            domain_name = app.applied_role or None
+            domain_name = internship.canonical_domain or internship.domain or app.applied_role or None
             allocated_problem, alloc_err = ProblemAllocationService.allocate_random_problem(
                 college_id=student.college_id,
                 duration_months=duration_months,

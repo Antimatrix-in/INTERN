@@ -108,7 +108,7 @@
   </div>
 
   <!-- Segregated Duration Tabs -->
-  <div style="display: flex; align-items: center; gap: 0.65rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.9rem; flex-wrap: wrap;">
+  <div style="display: flex; align-items: center; gap: 0.65rem; margin-bottom: 0.85rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.9rem; flex-wrap: wrap;">
     <a href="{{ url_for('admin.employees_list', duration='1', q=search_query or None, department=current_department or None, status=current_status or None) }}"
        style="display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.55rem 1.1rem; border-radius: 10px; font-size: 0.85rem; font-weight: 700; text-decoration: none;
               {% if current_duration == '1' %}background: linear-gradient(135deg, #10B981, #059669); color: #FFF;{% else %}background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-subtle);{% endif %}">
@@ -136,6 +136,20 @@
       Completed
       <span style="font-size: 0.72rem; padding: 0.1rem 0.45rem; border-radius: 999px; background: rgba(148,163,184,0.15);">{{ count_completed }}</span>
     </a>
+  </div>
+
+  <!-- Canonical Four-Domain Filters -->
+  <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+    <a href="{{ url_for('admin.employees_list', duration=current_duration or None, q=search_query or None, status=current_status or None) }}"
+       class="btn btn-sm {% if not current_domain_canon %}btn-primary{% else %}btn-secondary{% endif %}">
+      All Domains
+    </a>
+    {% for dom_ref in canonical_domains %}
+    <a href="{{ url_for('admin.employees_list', duration=current_duration or None, department=dom_ref.canonical, q=search_query or None, status=current_status or None) }}"
+       class="btn btn-sm {% if current_domain_canon == dom_ref.canonical %}btn-primary{% else %}btn-secondary{% endif %}">
+      {{ dom_ref.display }}
+    </a>
+    {% endfor %}
   </div>
 
   <!-- Search & Multi-Facet Filtering -->
@@ -243,7 +257,14 @@
             {{ student.user.email }}
           </td>
           <td style="padding: 0.85rem 0.9rem; color: var(--text-main);">
-            {{ student._domain_label }}
+            <div style="font-weight: 600;">{{ student._canonical_domain_display or student._domain_label }}</div>
+            <div style="font-size: 0.7rem; color: var(--text-muted);">Registered: {{ student._domain_label }}</div>
+            {% if internship and internship.domain_review_required %}
+            <span class="badge badge-warning" style="margin-top: 0.2rem;">Domain Review Required</span>
+            {% endif %}
+            {% if internship and internship.has_domain_or_duration_mismatch %}
+            <span class="badge badge-danger" style="margin-top: 0.2rem;">Mismatch Flagged</span>
+            {% endif %}
           </td>
           <td style="padding: 0.85rem 0.9rem; color: var(--text-muted); max-width: 160px;">
             {{ student._role_label }}
@@ -318,7 +339,7 @@
               {% if assignment and assignment.project %}
               <a href="{{ url_for('admin.project_detail', project_id=assignment.project.id) }}" class="btn btn-secondary btn-sm">Project</a>
               <button type="button" class="btn btn-secondary btn-sm"
-                      onclick="openReassignModal({{ student.id }}, '{{ student.user.full_name|e }}', {{ dur or 1 }}, '{{ assignment.project.project_code }}', {{ 'true' if started else 'false' }})">
+                      onclick="openReassignModal({{ student.id }}, '{{ student.user.full_name|e }}', {{ dur or 1 }}, '{{ student._canonical_domain or '' }}', '{{ assignment.project.project_code }}', {{ 'true' if started else 'false' }})">
                 Reassign
               </button>
               {% else %}
@@ -389,16 +410,10 @@
           <label style="display: block; font-size: 0.75rem; font-weight: 700; color: var(--text-muted); margin-bottom: 0.3rem;">Audit Reason</label>
           <textarea name="reason" rows="2" placeholder="Explain why this project is being reassigned..." style="width: 100%; padding: 0.6rem; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-subtle); color: var(--text-main); box-sizing: border-box;"></textarea>
         </div>
-        <div id="forceStartedCheckboxRow" style="display: none; margin-bottom: 0.65rem;">
+        <div id="forceStartedCheckboxRow" style="display: none; margin-bottom: 1rem;">
           <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--text-main); cursor: pointer;">
             <input type="checkbox" name="force_if_started" value="true">
-            Confirm reassignment after work has started (historical milestones & submissions preserved)
-          </label>
-        </div>
-        <div style="margin-bottom: 1rem;">
-          <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--text-muted); cursor: pointer;">
-            <input type="checkbox" name="manual_override" value="true">
-            Allow explicit domain override (uses audit reason above)
+            Confirm reassignment after work has started (historical milestones &amp; submissions preserved)
           </label>
         </div>
         <div style="display: flex; justify-content: flex-end; gap: 0.6rem;">
@@ -439,12 +454,12 @@
   </div>
 
   <script>
-  const PROJECTS_1M = [{% for p in active_projects_1m %}{ id: {{ p.id }}, code: {{ p.project_code|tojson }}, title: {{ p.title|tojson }}, domain: {{ p.domain|tojson }} }{% if not loop.last %},{% endif %}{% endfor %}];
-  const PROJECTS_3M = [{% for p in active_projects_3m %}{ id: {{ p.id }}, code: {{ p.project_code|tojson }}, title: {{ p.title|tojson }}, domain: {{ p.domain|tojson }} }{% if not loop.last %},{% endif %}{% endfor %}];
+  const PROJECTS_1M = [{% for p in active_projects_1m %}{ id: {{ p.id }}, code: {{ p.project_code|tojson }}, title: {{ p.title|tojson }}, domain: {{ p.canonical_domain_display|tojson }}, canon: {{ (p.effective_canonical_domain or '')|tojson }} }{% if not loop.last %},{% endif %}{% endfor %}];
+  const PROJECTS_3M = [{% for p in active_projects_3m %}{ id: {{ p.id }}, code: {{ p.project_code|tojson }}, title: {{ p.title|tojson }}, domain: {{ p.canonical_domain_display|tojson }}, canon: {{ (p.effective_canonical_domain or '')|tojson }} }{% if not loop.last %},{% endif %}{% endfor %}];
 
-  function openReassignModal(studentId, studentName, durationMonths, currentCode, started) {
+  function openReassignModal(studentId, studentName, durationMonths, empCanon, currentCode, started) {
     document.getElementById('reassignModalBackdrop').style.display = 'flex';
-    document.getElementById('reassignModalSubtitle').textContent = studentName + ' (Currently: ' + currentCode + ' · ' + durationMonths + '-Month Track)';
+    document.getElementById('reassignModalSubtitle').textContent = studentName + ' (Currently: ' + currentCode + ' · ' + durationMonths + '-Month Track' + (empCanon ? ' · ' + empCanon : '') + ')';
     document.getElementById('reassignProjectForm').action = '/admin/employees/' + studentId + '/reassign-project';
     document.getElementById('reassignStartedWarning').style.display = started ? 'block' : 'none';
     document.getElementById('forceStartedCheckboxRow').style.display = started ? 'block' : 'none';
@@ -453,6 +468,7 @@
     const list = (durationMonths === 3) ? PROJECTS_3M : PROJECTS_1M;
     list.forEach(p => {
       if (p.code === currentCode) return;
+      if (empCanon && p.canon !== empCanon) return;
       const opt = document.createElement('option');
       opt.value = p.id;
       opt.textContent = p.code + ' — ' + p.title + ' (' + p.domain + ')';

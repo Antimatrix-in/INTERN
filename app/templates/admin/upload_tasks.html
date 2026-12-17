@@ -78,6 +78,22 @@
         </div>
       </div>
     </div>
+
+    {% if supported_domains %}
+    <div style="margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--border-subtle);">
+      <div style="font-size: 0.76rem; font-weight: 800; color: var(--text-main); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem;">
+        Supported Canonical Domains &amp; Accepted Aliases
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.65rem; font-size: 0.76rem;">
+        {% for dref in supported_domains %}
+        <div style="background: rgba(15, 23, 42, 0.28); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.6rem 0.8rem;">
+          <strong style="color: #10B981;">{{ dref.display }}</strong> <span class="mono" style="color: var(--text-muted);">({{ dref.canonical }})</span>
+          <div style="color: var(--text-muted); margin-top: 0.25rem; line-height: 1.35;">Aliases: {{ dref.aliases|join(', ') }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
   </div>
 
   <!-- Template JSON Viewer Modal -->
@@ -223,6 +239,7 @@
 
       <!-- Preview Body: Milestones / Tasks Accordion -->
       <div style="padding: 2rem;">
+        <div id="batchDomainSummary" style="display: none; margin-bottom: 1.25rem; padding: 1rem; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(59,130,246,0.25); border-radius: 12px;"></div>
         <h3 style="font-size: 1.05rem; font-weight: 700; color: #F8FAFC; margin: 0 0 1.25rem; display: flex; align-items: center; gap: 0.5rem;">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60A5FA" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           Task Plan Breakdown
@@ -566,9 +583,18 @@ function renderPreviewCard(p, isDuplicate, existingCode) {
   const batchSummary = document.getElementById('batchSummaryBadges');
 
   if (batchSummary && p.is_batch) {
-    batchSummary.innerHTML = `File Projects: <strong>${p.total_projects}</strong> · New Valid: <strong style="color:#10B981;">${p.valid_count}</strong> · Duplicates: <strong style="color:#F59E0B;">${p.duplicate_count}</strong> · Invalid: <strong style="color:#EF4444;">${p.invalid_count}</strong>`;
+    batchSummary.innerHTML = `File: <strong>${p.filename || ''}</strong> (Schema v${p.schema_version || '1.0'}) · Total: <strong>${p.total_projects}</strong> projects, <strong>${p.total_milestones || p.total_weeks}</strong> milestones, <strong>${p.total_tasks}</strong> tasks · New: <strong style="color:#10B981;">${p.valid_count}</strong> · Duplicates: <strong style="color:#F59E0B;">${p.duplicate_count}</strong> (Identical: ${p.identical_count || 0}, Conflicting: ${p.conflicting_count || 0}) · Invalid: <strong style="color:#EF4444;">${p.invalid_count}</strong>`;
   } else if (batchSummary) {
     batchSummary.textContent = '';
+  }
+
+  const domBox = document.getElementById('batchDomainSummary');
+  if (domBox && p.is_batch && Array.isArray(p.domain_breakdown)) {
+    domBox.style.display = 'block';
+    const pills = p.domain_breakdown.map(d => `<span style="background: rgba(16,185,129,0.12); color:#34D399; border:1px solid rgba(16,185,129,0.3); border-radius: 6px; padding: 0.3rem 0.65rem; font-size: 0.8rem; font-weight: 700;">${d.label}: ${d.count}</span>`).join(' ');
+    domBox.innerHTML = `<div style="font-size:0.75rem; font-weight:700; color:#94A3B8; text-transform:uppercase; margin-bottom:0.5rem;">Domain-Wise Project Breakdown</div><div style="display:flex; gap:0.5rem; flex-wrap:wrap;">${pills}</div>`;
+  } else if (domBox) {
+    domBox.style.display = 'none';
   }
 
   if (isDuplicate) {

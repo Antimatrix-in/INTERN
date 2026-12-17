@@ -251,6 +251,15 @@ class CandidateOnboardingService:
             if acc_filter_clean in ('pending', 'not_created') and item['account_created']:
                 continue
 
+            from app.services.domain_service import DomainService
+            canon_dom, dom_rev_req, dom_rev_reason, _ = DomainService.resolve_candidate_domain(
+                item.get('department'), item.get('offered_role')
+            )
+            item['canonical_domain'] = canon_dom
+            item['canonical_domain_display'] = DomainService.get_display_name(canon_dom) if canon_dom else 'Review Required'
+            item['domain_review_required'] = dom_rev_req
+            item['domain_review_reason'] = dom_rev_reason
+
             enriched.append(item)
 
         return enriched
@@ -354,7 +363,11 @@ class CandidateOnboardingService:
         approved_mentors = get_approved_mentors()
         mentor = approved_mentors[0] if approved_mentors else None
 
-        domain_clean = (candidate.get('department') or role_clean or '').strip() or None
+        from app.services.domain_service import DomainService
+        canon_dom, dom_rev_req, _, domain_preserved = DomainService.resolve_candidate_domain(
+            candidate.get('department'), role_clean
+        )
+        domain_clean = domain_preserved or (candidate.get('department') or role_clean or '').strip() or None
 
         internship = Internship(
             internship_no=assigned_emp_id,
@@ -368,20 +381,22 @@ class CandidateOnboardingService:
             current_stage='Week 1 Understanding & Setup',
             mentor_id=mentor.id if mentor else None,
             domain=domain_clean,
+            canonical_domain=canon_dom,
+            domain_review_required=dom_rev_req,
             allocation_status='PENDING',
         )
         db.session.add(internship)
         db.session.flush()
 
         # Allocate unique eligible problem via intelligent allocation engine;
-        # preserves account issuance with AWAITING_ALLOCATION status if pool has no eligible project.
+        # preserves account issuance with PENDING_ALLOCATION status if pool is empty or domain needs review.
         allocated_problem = None
         if college:
             assignment, _ = ProblemAllocationService.allocate_for_internship(
                 internship=internship,
                 assigned_by_user=admin_user,
                 college_id=student.college_id,
-                domain=domain_clean,
+                domain=canon_dom or domain_clean,
                 allow_controlled_reuse=True,
                 require_tasks=True,
             )
@@ -509,6 +524,8 @@ class CandidateOnboardingService:
                             issuance.candidate_phone = candidate.get('mobile')
                             issuance.department = candidate.get('department') or None
                             issuance.offered_role = candidate.get('offered_role') or 'Intern'
+                            issuance.canonical_domain = internship.canonical_domain
+                            issuance.domain_review_required = bool(internship.domain_review_required)
                             issuance.internship_duration = candidate.get('duration') or '1 Month'
                             issuance.offer_status = candidate.get('offer_status') or 'ISSUED'
                             issuance.offer_verified_at = now

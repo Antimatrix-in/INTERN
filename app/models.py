@@ -374,14 +374,17 @@ class Internship(db.Model):
     start_date = db.Column(db.String(20), nullable=False)
     end_date = db.Column(db.String(20), nullable=False)
     progress_percent = db.Column(db.Integer, default=0)
-    current_stage = db.Column(db.String(50), default='Week 1 Understanding')
+    current_stage = db.Column(db.String(200), default='Week 1 Understanding')
     mentor_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     admin_approval_status = db.Column(db.String(30), default='PENDING', nullable=True) # PENDING, APPROVED, REJECTED
     completion_approved_at = db.Column(db.DateTime, nullable=True)
     completion_approved_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     completion_notes = db.Column(db.Text, nullable=True)
     domain = db.Column(db.String(120), nullable=True)
-    allocation_status = db.Column(db.String(40), default='PENDING', nullable=True) # PENDING, ALLOCATED, AWAITING_ALLOCATION
+    canonical_domain = db.Column(db.String(32), nullable=True, index=True)
+    domain_review_required = db.Column(db.Boolean, default=False, nullable=False)
+    domain_mismatch_flag = db.Column(db.Boolean, default=False, nullable=False)
+    allocation_status = db.Column(db.String(40), default='PENDING', nullable=True) # PENDING, ALLOCATED, PENDING_ALLOCATION, AWAITING_ALLOCATION
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -459,8 +462,13 @@ class Internship(db.Model):
         try:
             from app.models import CandidateAccountIssuance
             cai = CandidateAccountIssuance.query.filter_by(internship_id=self.id).first()
-            if cai and (cai.department or cai.offered_role):
-                return (cai.department or cai.offered_role or '').strip()
+            if cai:
+                from app.services.domain_service import DomainService
+                canon, _, _, preserved = DomainService.resolve_candidate_domain(cai.department, cai.offered_role)
+                if preserved:
+                    return preserved
+                if canon:
+                    return DomainService.get_display_name(canon)
         except Exception:
             pass
         if self.application and getattr(self.application, 'applied_role', None):
@@ -468,6 +476,40 @@ class Internship(db.Model):
         if self.student and self.student.department:
             return self.student.department.name
         return None
+
+    @property
+    def effective_canonical_domain(self):
+        from app.services.domain_service import DomainService
+        if getattr(self, 'canonical_domain', None) in DomainService.CANONICAL_CODES:
+            return self.canonical_domain
+        return DomainService.normalize_domain(self.effective_domain)
+
+    @property
+    def canonical_domain_display(self):
+        from app.services.domain_service import DomainService
+        canon = self.effective_canonical_domain
+        return DomainService.get_display_name(canon or self.effective_domain)
+
+    @property
+    def is_pending_allocation(self):
+        return (self.allocation_status or '').upper() in ('PENDING_ALLOCATION', 'AWAITING_ALLOCATION') or self.active_assignment is None
+
+    @property
+    def has_domain_or_duration_mismatch(self):
+        assign = self.active_assignment
+        if not assign or not assign.project:
+            return False
+        proj = assign.project
+        emp_dur = self.effective_duration_months
+        if emp_dur and proj.duration_months and int(emp_dur) != int(proj.duration_months):
+            return True
+        emp_dom = self.effective_canonical_domain
+        proj_dom = proj.effective_canonical_domain
+        if emp_dom and proj_dom and emp_dom != proj_dom:
+            return True
+        if getattr(self, 'domain_review_required', False) or getattr(self, 'domain_mismatch_flag', False):
+            return True
+        return False
 
     @property
     def effective_duration_months(self):
@@ -487,7 +529,7 @@ class Internship(db.Model):
                 self.progress_percent = int((completed / len(milestones)) * 100)
                 active_m = next((m for m in milestones if m.status in ['AVAILABLE', 'IN_PROGRESS', 'SUBMITTED', 'UNDER_REVIEW', 'REDO_REQUIRED', 'REVISION_REQUIRED']), None)
                 if active_m:
-                    self.current_stage = f"Week {active_m.week_number} ({active_m.status.replace('_', ' ').title()})"
+                    self.current_stage = f"Week {active_m.week_number} ({active_m.status.replace('_', ' ').title()})"[:190]
                 elif completed == len(milestones):
                     self.current_stage = "All Milestones Completed"
                 db.session.commit()
@@ -689,9 +731,11 @@ class Project(db.Model):
     __tablename__ = 'projects'
 
     id = db.Column(db.Integer, primary_key=True)
-    project_code = db.Column(db.String(30), unique=True, nullable=False)
+    project_code = db.Column(db.String(60), unique=True, nullable=False)
     title = db.Column(db.String(200), nullable=False)
     domain = db.Column(db.String(100), nullable=False)
+    canonical_domain = db.Column(db.String(32), nullable=True, index=True)
+    content_hash = db.Column(db.String(64), nullable=True)
     description = db.Column(db.Text, nullable=True, default='')
     problem_statement = db.Column(db.Text, nullable=True)
     expected_outcome = db.Column(db.Text, nullable=True)
@@ -753,6 +797,21 @@ class Project(db.Model):
     @property
     def duration_display(self):
         return f"{self.duration_months} Month{'s' if self.duration_months > 1 else ''}"
+
+    @property
+    def effective_canonical_domain(self):
+        from app.services.domain_service import DomainService
+        if getattr(self, 'canonical_domain', None) in DomainService.CANONICAL_CODES:
+            return self.canonical_domain
+        return DomainService.normalize_domain(self.domain)
+
+    @property
+    def canonical_domain_display(self):
+        from app.services.domain_service import DomainService
+        canon = self.effective_canonical_domain
+        if canon:
+            return DomainService.get_display_name(canon)
+        return self.domain or 'Unclassified'
 
     @property
     def status(self):
@@ -1041,6 +1100,10 @@ class TaskImportHistory(db.Model):
     status = db.Column(db.String(30), default='IMPORTED') # IMPORTED, UPDATED, SKIPPED, FAILED
     schema_version = db.Column(db.String(20), nullable=True)
     action_mode = db.Column(db.String(30), nullable=True)
+    import_error_ref = db.Column(db.String(40), nullable=True)
+    created_count = db.Column(db.Integer, nullable=True)
+    skipped_count = db.Column(db.Integer, nullable=True)
+    rejected_count = db.Column(db.Integer, nullable=True)
     error_message = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -1050,6 +1113,21 @@ class TaskImportHistory(db.Model):
     @property
     def duration_display(self):
         return f"{self.duration_months} Month{'s' if self.duration_months > 1 else ''}"
+
+    @property
+    def effective_canonical_domain(self):
+        from app.services.domain_service import DomainService
+        if getattr(self, 'canonical_domain', None) in DomainService.CANONICAL_CODES:
+            return self.canonical_domain
+        return DomainService.normalize_domain(self.domain)
+
+    @property
+    def canonical_domain_display(self):
+        from app.services.domain_service import DomainService
+        canon = self.effective_canonical_domain
+        if canon:
+            return DomainService.get_display_name(canon)
+        return self.domain or 'Unclassified'
 
     def __repr__(self):
         return f'<TaskImportHistory {self.filename} -> {self.project_code} ({self.status})>'
@@ -1375,7 +1453,7 @@ class AuditLog(db.Model):
     actor_role = db.Column(db.String(30), default='SYSTEM')
     action = db.Column(db.String(100), nullable=False)
     target_entity = db.Column(db.String(50), nullable=False)
-    target_id = db.Column(db.String(50), nullable=True)
+    target_id = db.Column(db.Text, nullable=True)
     details_json = db.Column(db.Text, nullable=True)
     ip_address = db.Column(db.String(50), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -1561,6 +1639,8 @@ class CandidateAccountIssuance(db.Model):
     candidate_phone = db.Column(db.String(30), nullable=True)
     department = db.Column(db.String(120), nullable=True)
     offered_role = db.Column(db.String(150), nullable=True)
+    canonical_domain = db.Column(db.String(32), nullable=True)
+    domain_review_required = db.Column(db.Boolean, default=False, nullable=False)
     internship_duration = db.Column(db.String(50), nullable=True)
     offer_status = db.Column(db.String(40), nullable=False, default='ISSUED')
     offer_verified_at = db.Column(db.DateTime, nullable=True)
