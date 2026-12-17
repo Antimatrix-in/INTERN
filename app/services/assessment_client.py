@@ -19,11 +19,11 @@ logger = logging.getLogger(__name__)
 # Only offer letters with confirmed dispatch/issuance status on the Assessment Site qualify.
 # Shortlisted, Approved (not yet sent), Pending Approval, Rejected, Reissued, and Failed are excluded.
 VALID_OFFER_ISSUED_STATUSES = {'ISSUED', 'EMAIL_SENT'}
-DISQUALIFYING_EMAIL_STATUSES = {'FAILED'}
+DISQUALIFYING_EMAIL_STATUSES = {'FAILED', 'BOUNCED', 'ERROR'}
 
 
 class AssessmentSiteClient:
-    """Authenticated HTTP client for https://assessment.antimatrix.co.in server APIs."""
+    """Authenticated HTTP client for Assessment Site server APIs."""
 
     @staticmethod
     def _get_config() -> Dict[str, Any]:
@@ -34,6 +34,7 @@ class AssessmentSiteClient:
             'sync_secret': str(cfg.get('ASSESSMENT_SYNC_SECRET') or '').strip(),
             'timeout': int(cfg.get('ASSESSMENT_API_TIMEOUT') or 10),
             'endpoint': str(cfg.get('ASSESSMENT_OFFER_CANDIDATES_ENDPOINT') or '/api/v1/offer-issued-candidates').strip(),
+            'passed_endpoint': str(cfg.get('ASSESSMENT_PASSED_CANDIDATES_ENDPOINT') or '/api/v1/passed-candidates').strip(),
         }
 
     @classmethod
@@ -86,6 +87,35 @@ class AssessmentSiteClient:
             return 3
         return 1
 
+    @staticmethod
+    def is_candidate_passed(raw_candidate: Optional[Dict[str, Any]]) -> bool:
+        """Verify whether raw candidate payload represents an officially completed and passed assessment."""
+        if not raw_candidate or not isinstance(raw_candidate, dict):
+            return False
+        if raw_candidate.get('passed') is True:
+            comp = str(raw_candidate.get('assessment_completion_status') or 'COMPLETED').strip().upper()
+            pf = str(raw_candidate.get('pass_fail_status') or 'PASSED').strip().upper()
+            return comp == 'COMPLETED' and pf == 'PASSED'
+        pf = str(raw_candidate.get('pass_fail_status') or '').strip().upper()
+        comp = str(raw_candidate.get('assessment_completion_status') or '').strip().upper()
+        return pf == 'PASSED' and comp in ('', 'COMPLETED')
+
+    @classmethod
+    def _format_offer_status_display(cls, raw: Dict[str, Any], offer_issued: bool) -> str:
+        if offer_issued:
+            return 'Issued'
+        offer_status = str(raw.get('offer_status') or raw.get('offer_letter_status') or '').strip().upper()
+        email_status = str(raw.get('email_status') or '').strip().upper()
+        if email_status in DISQUALIFYING_EMAIL_STATUSES or offer_status == 'EMAIL_FAILED':
+            return 'Failed Email'
+        if offer_status in ('PENDING_APPROVAL', 'GENERATED', 'APPROVED'):
+            return 'Pending Approval'
+        if offer_status == 'REISSUED':
+            return 'Reissued (Pending)'
+        if offer_status in ('', 'NOT_ISSUED', 'NOT_GENERATED', 'PENDING'):
+            return 'Offer Pending'
+        return offer_status.replace('_', ' ').title()
+
     @classmethod
     def normalize_candidate(cls, raw: Dict[str, Any]) -> Dict[str, Any]:
         """Normalize Assessment Site candidate payload fields to a clean canonical dictionary."""
@@ -101,7 +131,8 @@ class AssessmentSiteClient:
         email = str(raw.get('email') or raw.get('candidate_email') or '').strip().lower()
         phone = str(raw.get('mobile') or raw.get('phone') or raw.get('candidate_phone') or '').strip()
         offered_role = str(
-            raw.get('offered_role')
+            raw.get('internship_role')
+            or raw.get('offered_role')
             or raw.get('job_role')
             or raw.get('job_title')
             or raw.get('applied_role')
@@ -112,11 +143,34 @@ class AssessmentSiteClient:
             or raw.get('internship_duration')
             or ''
         ).strip()
+        duration_months = cls.parse_duration_months(raw_duration)
+        duration_display = '3 Months' if duration_months == 3 else '1 Month'
 
         offer_status = str(
             raw.get('offer_status')
             or raw.get('offer_letter_status')
+            or 'NOT_ISSUED'
+        ).strip().upper()
+        offer_issued = cls.is_offer_issued(raw)
+
+        domain_val = str(
+            raw.get('internship_domain')
+            or raw.get('department')
             or ''
+        ).strip()
+
+        raw_score = raw.get('assessment_score')
+        if raw_score is None:
+            raw_score = raw.get('assessment_percentage')
+        assessment_score = float(raw_score) if raw_score is not None else None
+        passed_flag = cls.is_candidate_passed(raw)
+        comp_status = str(
+            raw.get('assessment_completion_status')
+            or ('COMPLETED' if (passed_flag or offer_issued) else '')
+        ).strip().upper()
+        pf_status = str(
+            raw.get('pass_fail_status')
+            or ('PASSED' if (passed_flag or offer_issued) else '')
         ).strip().upper()
 
         return {
@@ -126,14 +180,25 @@ class AssessmentSiteClient:
             'email': email,
             'mobile': phone,
             'offered_role': offered_role,
-            'duration': raw_duration or '1 Month',
-            'duration_months': cls.parse_duration_months(raw_duration),
+            'internship_role': offered_role,
+            'internship_domain': domain_val,
+            'department': domain_val,
+            'duration': duration_display,
+            'raw_duration': raw_duration,
+            'duration_months': duration_months,
+            'assessment_score': assessment_score,
+            'assessment_percentage': assessment_score,
+            'pass_percentage': raw.get('pass_percentage'),
+            'assessment_completion_status': comp_status,
+            'pass_fail_status': pf_status,
+            'assessment_status': 'Passed' if pf_status == 'PASSED' else (pf_status.title() if pf_status else 'Unknown'),
+            'assessment_completed_at': raw.get('assessment_completed_at'),
+            'offer_issued': offer_issued,
             'offer_status': offer_status,
-            'offer_status_display': 'Issued' if cls.is_offer_issued(raw) else offer_status.title(),
+            'offer_status_display': cls._format_offer_status_display(raw, offer_issued),
             'offer_letter_number': str(raw.get('offer_letter_number') or '').strip(),
             'offer_issued_at': raw.get('offer_issued_at') or raw.get('sent_at') or raw.get('issue_date'),
             'email_status': str(raw.get('email_status') or '').strip().upper(),
-            'department': str(raw.get('department') or '').strip(),
         }
 
     @classmethod
@@ -170,26 +235,30 @@ class AssessmentSiteClient:
         }
 
     @classmethod
-    def fetch_offer_issued_candidates(
+    def _fetch_candidates_page(
         cls,
+        endpoint_path: str,
         page: int = 1,
-        per_page: int = 20,
+        per_page: int = 25,
         search: str = '',
+        eligibility_fn=None,
+        extra_params: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Retrieve paginated list of offer-issued candidates from the Assessment Site API.
-        Never caches or invents fake records; reports clear upstream errors if unavailable.
-        """
+        """Shared paginated GET helper with HMAC signing, fail-closed error mapping, and filtering."""
         cfg = cls._get_config()
-        endpoint = cfg['endpoint'] if cfg['endpoint'].startswith('/') else f"/{cfg['endpoint']}"
+        endpoint = endpoint_path if endpoint_path.startswith('/') else f"/{endpoint_path}"
         url = f"{cfg['base_url']}{endpoint}"
 
-        params = {
+        params: Dict[str, Any] = {
             'page': max(1, int(page)),
             'per_page': min(100, max(1, int(per_page))),
         }
         if search:
             params['search'] = search.strip()
+        if extra_params:
+            for k, v in extra_params.items():
+                if v is not None and str(v).strip() != '':
+                    params[k] = str(v).strip()
 
         canonical = f"GET:{endpoint}?page={params['page']}&per_page={params['per_page']}"
         headers = cls._build_auth_headers(canonical)
@@ -251,18 +320,18 @@ class AssessmentSiteClient:
             raw_list = []
             pagination = {}
 
-        # Strict defense-in-depth eligibility filter: keep ONLY verified offer-issued candidates
+        check_fn = eligibility_fn or cls.is_offer_issued
         eligible_candidates = [
             cls.normalize_candidate(item)
             for item in raw_list
-            if isinstance(item, dict) and cls.is_offer_issued(item)
+            if isinstance(item, dict) and check_fn(item)
         ]
 
         total = int(pagination.get('total') if 'total' in pagination else body.get('total', len(eligible_candidates)))
         total_pages = int(
             pagination.get('pages')
             or pagination.get('total_pages')
-            or max(1, (total + params['per_page'] - 1) // params['per_page'])
+            or (max(1, (total + params['per_page'] - 1) // params['per_page']) if total > 0 else 1)
         )
 
         return {
@@ -272,22 +341,112 @@ class AssessmentSiteClient:
                 'page': int(pagination.get('page', params['page'])),
                 'per_page': int(pagination.get('per_page', params['per_page'])),
                 'total': total,
-                'pages': total_pages,
+                'pages': max(1, total_pages),
             },
         }
 
     @classmethod
-    def fetch_candidate_by_id(cls, candidate_id: str) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
+    def fetch_offer_issued_candidates(
+        cls,
+        page: int = 1,
+        per_page: int = 20,
+        search: str = '',
+    ) -> Dict[str, Any]:
+        """Retrieve paginated list of offer-issued candidates from the Assessment Site API."""
+        cfg = cls._get_config()
+        return cls._fetch_candidates_page(
+            endpoint_path=cfg['endpoint'],
+            page=page,
+            per_page=per_page,
+            search=search,
+            eligibility_fn=cls.is_offer_issued,
+        )
+
+    @classmethod
+    def fetch_passed_candidates(
+        cls,
+        page: int = 1,
+        per_page: int = 25,
+        search: str = '',
+        offer_status: str = '',
+        domain: str = '',
+        duration: str = '',
+    ) -> Dict[str, Any]:
+        """Retrieve paginated list of officially passed Assessment candidates (offer-issued or offer-pending)."""
+        cfg = cls._get_config()
+        return cls._fetch_candidates_page(
+            endpoint_path=cfg['passed_endpoint'],
+            page=page,
+            per_page=per_page,
+            search=search,
+            eligibility_fn=lambda raw: cls.is_candidate_passed(raw) or cls.is_offer_issued(raw),
+            extra_params={
+                'offer_status': offer_status,
+                'domain': domain,
+                'duration': duration,
+            },
+        )
+
+    @classmethod
+    def fetch_all_passed_candidates(
+        cls,
+        search: str = '',
+        per_page: int = 100,
+        max_pages: int = 25,
+    ) -> Dict[str, Any]:
         """
-        Revalidate an individual candidate directly from the Assessment Site before credential issuance.
-        Returns: (ok: bool, normalized_candidate: dict | None, error_message: str | None)
+        Retrieve ALL officially passed candidates across all pages so pagination never silently omits candidates.
+        Falls back cleanly to /offer-issued-candidates only if /passed-candidates returns HTTP 404.
         """
+        collected: List[Dict[str, Any]] = []
+        seen_ids = set()
+        use_legacy_offer_only = False
+
+        for pg in range(1, max_pages + 1):
+            if use_legacy_offer_only:
+                res = cls.fetch_offer_issued_candidates(page=pg, per_page=per_page, search=search)
+            else:
+                res = cls.fetch_passed_candidates(page=pg, per_page=per_page, search=search)
+                if pg == 1 and not res.get('success') and res.get('error_code') == 'ENDPOINT_NOT_FOUND':
+                    use_legacy_offer_only = True
+                    res = cls.fetch_offer_issued_candidates(page=pg, per_page=per_page, search=search)
+
+            if not res.get('success'):
+                return res
+
+            for item in res.get('candidates') or []:
+                cid = (item.get('candidate_id') or '').strip().upper()
+                if cid and cid in seen_ids:
+                    continue
+                if cid:
+                    seen_ids.add(cid)
+                collected.append(item)
+
+            pg_meta = res.get('pagination') or {}
+            total_pages = int(pg_meta.get('pages') or 1)
+            if pg >= total_pages or not (res.get('candidates') or []):
+                break
+
+        return {
+            'success': True,
+            'candidates': collected,
+            'total': len(collected),
+            'source_endpoint': 'offer_issued' if use_legacy_offer_only else 'passed_candidates',
+        }
+
+    @classmethod
+    def _fetch_single_from_endpoint(
+        cls,
+        endpoint_path: str,
+        candidate_id: str,
+        require_offer_issued: bool = True,
+    ) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
         cid = str(candidate_id or '').strip()
         if not cid:
             return False, None, 'Candidate ID is required.'
 
         cfg = cls._get_config()
-        endpoint = cfg['endpoint'] if cfg['endpoint'].startswith('/') else f"/{cfg['endpoint']}"
+        endpoint = endpoint_path if endpoint_path.startswith('/') else f"/{endpoint_path}"
         detail_path = f"{endpoint.rstrip('/')}/{cid}"
         url = f"{cfg['base_url']}{detail_path}"
         headers = cls._build_auth_headers(f"GET:{detail_path}")
@@ -297,7 +456,7 @@ class AssessmentSiteClient:
         except requests.Timeout:
             return False, None, 'Assessment Site validation timed out. Account creation aborted.'
         except requests.RequestException:
-            return False, None, 'Assessment Site is currently unavailable. Cannot verify offer status.'
+            return False, None, 'Assessment Site is currently unavailable. Cannot verify candidate status.'
 
         if resp.status_code != 200:
             err = cls._handle_http_error(resp, url)
@@ -306,18 +465,32 @@ class AssessmentSiteClient:
         try:
             body = resp.json()
         except ValueError:
-            return False, None, 'Assessment Site returned invalid JSON while verifying candidate offer.'
+            return False, None, 'Assessment Site returned invalid JSON while verifying candidate.'
 
         raw_cand = body.get('candidate') if isinstance(body, dict) and 'candidate' in body else body
         if not isinstance(raw_cand, dict):
             return False, None, 'Candidate record format returned by Assessment Site is invalid.'
 
-        if not cls.is_offer_issued(raw_cand):
+        if require_offer_issued and not cls.is_offer_issued(raw_cand):
             return False, None, (
                 'Candidate is not eligible: no verified issued offer letter found on the Assessment Site.'
             )
+        if not require_offer_issued and not (cls.is_candidate_passed(raw_cand) or cls.is_offer_issued(raw_cand)):
+            return False, None, 'Candidate has not officially passed the assessment.'
 
         normalized = cls.normalize_candidate(raw_cand)
         if not normalized.get('candidate_id'):
             normalized['candidate_id'] = cid.upper()
         return True, normalized, None
+
+    @classmethod
+    def fetch_candidate_by_id(cls, candidate_id: str) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
+        """Revalidate individual offer-issued candidate directly from Assessment Site before credential issuance."""
+        cfg = cls._get_config()
+        return cls._fetch_single_from_endpoint(cfg['endpoint'], candidate_id, require_offer_issued=True)
+
+    @classmethod
+    def fetch_passed_candidate_by_id(cls, candidate_id: str) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
+        """Verify individual passed candidate directly from Assessment Site passed-candidates API."""
+        cfg = cls._get_config()
+        return cls._fetch_single_from_endpoint(cfg['passed_endpoint'], candidate_id, require_offer_issued=False)

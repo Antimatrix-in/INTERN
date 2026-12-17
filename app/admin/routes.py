@@ -965,37 +965,41 @@ def delete_all_employees():
 @login_required
 def api_assessment_candidates():
     """
-    Server-side endpoint fetching verified offer-issued candidates from the Assessment Site,
-    enriched with Internship Portal account creation & credential email status.
+    Server-side read-only endpoint fetching ALL officially passed candidates from the Assessment Site
+    (across all API pages, both offer-issued and offer-pending), enriched with Internship Portal
+    account creation & credential email status. Never creates accounts or sends emails.
     """
+    from datetime import timezone
     from app.services.assessment_client import AssessmentSiteClient
     from app.services.candidate_onboarding_service import CandidateOnboardingService
 
-    page = request.args.get('page', 1, type=int) or 1
-    per_page = request.args.get('per_page', 15, type=int) or 15
+    page = max(1, request.args.get('page', 1, type=int) or 1)
+    per_page = min(100, max(1, request.args.get('per_page', 25, type=int) or 25))
     search = request.args.get('search', '').strip()
     account_status = request.args.get('account_status', '').strip().lower()
     offer_status = request.args.get('offer_status', '').strip().lower()
+    domain_filter = request.args.get('domain', '').strip()
+    duration_filter = request.args.get('duration', '').strip()
+    view_filter = request.args.get('status_filter', '').strip().lower()
+
+    # Translate unified quick filter pill if supplied
+    if view_filter == 'offer_issued':
+        offer_status = 'issued'
+    elif view_filter == 'offer_pending':
+        offer_status = 'pending'
+    elif view_filter == 'credentials_pending':
+        account_status = 'pending'
+    elif view_filter == 'credentials_issued':
+        account_status = 'created'
+    elif view_filter == 'email_failed':
+        account_status = 'email_failed'
 
     tracked_issuances = [
         r.to_dict()
         for r in CandidateAccountIssuance.query.order_by(CandidateAccountIssuance.updated_at.desc()).limit(50).all()
     ]
 
-    # Strictly return only verified offer-issued candidates
-    if offer_status and offer_status not in ('', 'all', 'issued'):
-        return jsonify({
-            'success': True,
-            'candidates': [],
-            'pagination': {'page': 1, 'per_page': per_page, 'total': 0, 'pages': 1},
-            'tracked_issuances': tracked_issuances,
-        }), 200
-
-    res = AssessmentSiteClient.fetch_offer_issued_candidates(
-        page=page,
-        per_page=per_page,
-        search=search,
-    )
+    res = AssessmentSiteClient.fetch_all_passed_candidates(search=search, per_page=100)
     if not res.get('success'):
         return jsonify({
             'success': False,
@@ -1005,15 +1009,57 @@ def api_assessment_candidates():
             'tracked_issuances': tracked_issuances,
         }), res.get('status_code', 502)
 
-    enriched = CandidateOnboardingService.enrich_candidates_with_portal_status(
+    all_enriched = CandidateOnboardingService.enrich_candidates_with_portal_status(
         res.get('candidates', []),
-        account_filter=account_status,
     )
+
+    # Deduplicate by uppercase candidate_id & compute live reconciliation summary across all passed candidates
+    deduped_all = []
+    seen_cids = set()
+    for item in all_enriched:
+        cid_key = (item.get('candidate_id') or '').strip().upper()
+        if cid_key and cid_key in seen_cids:
+            continue
+        if cid_key:
+            seen_cids.add(cid_key)
+        deduped_all.append(item)
+
+    summary = {
+        'total_passed': len(deduped_all),
+        'offer_issued': sum(1 for c in deduped_all if c.get('offer_issued')),
+        'offer_pending': sum(1 for c in deduped_all if not c.get('offer_issued')),
+        'credentials_issued': sum(1 for c in deduped_all if c.get('account_created')),
+        'credentials_pending': sum(1 for c in deduped_all if not c.get('account_created')),
+        'email_failed': sum(1 for c in deduped_all if (c.get('email_delivery_status') or '').upper() == 'FAILED'),
+        'domain_review': sum(1 for c in deduped_all if c.get('domain_review_required')),
+    }
+
+    filtered = CandidateOnboardingService.filter_enriched_candidates(
+        deduped_all,
+        account_filter=account_status,
+        offer_filter=offer_status,
+        domain_filter=domain_filter,
+        duration_filter=duration_filter,
+    )
+
+    total_filtered = len(filtered)
+    total_pages = max(1, (total_filtered + per_page - 1) // per_page) if total_filtered > 0 else 1
+    page = min(page, total_pages)
+    offset = (page - 1) * per_page
+    paged_candidates = filtered[offset:offset + per_page]
 
     return jsonify({
         'success': True,
-        'candidates': enriched,
-        'pagination': res.get('pagination', {'page': page, 'per_page': per_page, 'total': len(enriched), 'pages': 1}),
+        'candidates': paged_candidates,
+        'pagination': {
+            'page': page,
+            'per_page': per_page,
+            'total': total_filtered,
+            'pages': total_pages,
+        },
+        'summary': summary,
+        'source_endpoint': res.get('source_endpoint', 'passed_candidates'),
+        'synced_at': datetime.now(timezone.utc).isoformat(),
         'tracked_issuances': tracked_issuances,
     }), 200
 

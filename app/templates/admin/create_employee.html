@@ -81,18 +81,21 @@
 
   {% else %}
 
-  <!-- ── SECTION 1: ASSESSMENT SITE VERIFIED OFFER-ISSUED CANDIDATES ─────────── -->
+  <!-- ── SECTION 1: ASSESSMENT PORTAL PASSED CANDIDATES SYNCHRONIZATION ────── -->
   <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; overflow: hidden; margin-bottom: 2rem; box-shadow: 0 8px 24px rgba(0,0,0,0.18);">
     <div style="padding: 1.35rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: linear-gradient(135deg, rgba(59,130,246,0.08), rgba(16,185,129,0.04)); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
       <div>
-        <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.25rem;">
-          <h2 style="font-size: 1.05rem; font-weight: 800; color: var(--text-primary); margin: 0;">Candidates with Issued Offers</h2>
+        <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.25rem; flex-wrap: wrap;">
+          <h2 style="font-size: 1.05rem; font-weight: 800; color: var(--text-primary); margin: 0;">Passed Candidates (Assessment Portal Sync)</h2>
           <span style="font-size: 0.72rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.3);">
             Live Assessment Site Sync
           </span>
+          <span id="lastSyncBadge" style="font-size: 0.72rem; color: var(--text-muted); padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);">
+            Last Sync: Pending...
+          </span>
         </div>
         <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0;">
-          Displays verified Assessment Site Candidates whose offer letters have already been issued and emailed. Click <strong>Issue Credentials</strong> to provision an AIM login User ID, Employee ID, and single-use activation email.
+          Displays all officially passed Assessment Site Candidates (both Candidates with Issued Offers and passed candidates awaiting offer issuance). Click <strong>Issue Credentials</strong> once offer issuance is complete.
         </p>
       </div>
 
@@ -102,28 +105,64 @@
       </button>
     </div>
 
+    <!-- Live Sync Summary Strip -->
+    <div id="assessmentSummaryStrip" style="padding: 0.75rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.01); display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; font-size: 0.76rem;">
+      <button type="button" onclick="applyQuickFilter('all')" class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.65rem; font-size: 0.74rem;">
+        Passed: <strong id="sumTotalPassed" style="color:#60A5FA;">0</strong>
+      </button>
+      <button type="button" onclick="applyQuickFilter('offer_issued')" class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.65rem; font-size: 0.74rem;">
+        Offer Issued: <strong id="sumOfferIssued" style="color:#34D399;">0</strong>
+      </button>
+      <button type="button" onclick="applyQuickFilter('offer_pending')" class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.65rem; font-size: 0.74rem;">
+        Offer Pending: <strong id="sumOfferPending" style="color:#FBBF24;">0</strong>
+      </button>
+      <button type="button" onclick="applyQuickFilter('credentials_pending')" class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.65rem; font-size: 0.74rem;">
+        Credentials Pending: <strong id="sumCredsPending" style="color:#FBBF24;">0</strong>
+      </button>
+      <button type="button" onclick="applyQuickFilter('credentials_issued')" class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.65rem; font-size: 0.74rem;">
+        Credentials Issued: <strong id="sumCredsIssued" style="color:#60A5FA;">0</strong>
+      </button>
+      <button type="button" onclick="applyQuickFilter('email_failed')" class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.65rem; font-size: 0.74rem;">
+        Email Failed: <strong id="sumEmailFailed" style="color:#F87171;">0</strong>
+      </button>
+    </div>
+
     <!-- Search & Filter Toolbar -->
-    <div style="padding: 1.15rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.015); display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
-      <div style="flex: 2; min-width: 240px; position: relative;">
+    <div style="padding: 1.05rem 1.5rem; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.015); display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center;">
+      <div style="flex: 2; min-width: 220px; position: relative;">
         <svg style="position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--text-muted);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="text" id="assessmentSearchInput" placeholder="Search by candidate name, email, or candidate ID..."
-               style="width: 100%; box-sizing: border-box; padding: 0.65rem 0.9rem 0.65rem 2.45rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.85rem; outline: none;">
+        <input type="text" id="assessmentSearchInput" placeholder="Search by name, email, or application ID..."
+               style="width: 100%; box-sizing: border-box; padding: 0.6rem 0.9rem 0.6rem 2.45rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.84rem; outline: none;">
       </div>
 
-      <select id="offerStatusFilter" onchange="loadAssessmentCandidates(1)"
-              style="padding: 0.65rem 0.85rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.85rem; min-width: 165px;">
-        <option value="issued">Offer Status: Issued</option>
-        <option value="">Offer Status: All Eligible</option>
+      <select id="statusViewFilter" onchange="loadAssessmentCandidates(1)"
+              style="padding: 0.6rem 0.8rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.83rem; min-width: 180px;">
+        <option value="">All Passed Candidates</option>
+        <option value="offer_issued">Offer Issued</option>
+        <option value="offer_pending">Offer Pending</option>
+        <option value="credentials_pending">Credentials Pending</option>
+        <option value="credentials_issued">Credentials Issued</option>
+        <option value="email_failed">Email Failed</option>
       </select>
 
-      <select id="accountStatusFilter" onchange="loadAssessmentCandidates(1)"
-              style="padding: 0.65rem 0.85rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.85rem; min-width: 185px;">
-        <option value="">Account Status: All</option>
-        <option value="pending">Account Status: Pending</option>
-        <option value="created">Account Status: Created</option>
+      <select id="domainFilterSelect" onchange="loadAssessmentCandidates(1)"
+              style="padding: 0.6rem 0.8rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.83rem; min-width: 185px;">
+        <option value="">All Domains</option>
+        <option value="AIML">AI &amp; ML</option>
+        <option value="FULLSTACK">Full Stack / Web Dev</option>
+        <option value="APPDEV">App Development</option>
+        <option value="DATA_ANALYTICS">Data Analytics</option>
+        <option value="REVIEW_REQUIRED">Domain Review Needed</option>
       </select>
 
-      <button type="button" onclick="loadAssessmentCandidates(1)" class="btn btn-secondary" style="padding: 0.65rem 1.1rem; font-size: 0.85rem; font-weight: 600;">
+      <select id="durationFilterSelect" onchange="loadAssessmentCandidates(1)"
+              style="padding: 0.6rem 0.8rem; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font-size: 0.83rem; min-width: 165px;">
+        <option value="">All Durations</option>
+        <option value="1">1-Month Internship</option>
+        <option value="3">3-Month Internship</option>
+      </select>
+
+      <button type="button" onclick="loadAssessmentCandidates(1)" class="btn btn-secondary" style="padding: 0.6rem 1.05rem; font-size: 0.84rem; font-weight: 600;">
         Search
       </button>
     </div>
@@ -147,26 +186,27 @@
 
     <!-- Candidates Table -->
     <div style="overflow-x: auto;">
-      <table style="width: 100%; border-collapse: collapse; min-width: 1280px; font-size: 0.84rem;">
+      <table style="width: 100%; border-collapse: collapse; min-width: 1420px; font-size: 0.83rem;">
         <thead>
           <tr style="border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.02);">
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Application ID</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Candidate Name</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Email</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Phone Number</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Department</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Internship Role</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Duration</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Offer Status</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Account Status</th>
-            <th style="padding: 0.9rem 1rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Email Status</th>
-            <th style="padding: 0.9rem 1rem; text-align: right; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em;">Action</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Application ID</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Candidate Name</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Email</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Phone Number</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Internship Domain</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Internship Duration</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Assessment Score</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Assessment Status</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Offer Status</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Account Status</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: left; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Email Status</th>
+            <th style="padding: 0.85rem 0.9rem; text-align: right; font-weight: 700; color: var(--text-muted); text-transform: uppercase; font-size: 0.69rem; letter-spacing: 0.06em;">Action</th>
           </tr>
         </thead>
         <tbody id="assessmentCandidatesTbody">
           <tr>
-            <td colspan="11" style="padding: 2.5rem 1rem; text-align: center; color: var(--text-muted);">
-              Loading verified offer-issued candidates from Assessment Site...
+            <td colspan="12" style="padding: 2.5rem 1rem; text-align: center; color: var(--text-muted);">
+              Loading passed candidates from Assessment Portal...
             </td>
           </tr>
         </tbody>
@@ -450,6 +490,36 @@
   let pendingIssueCandidate = null;
   let cachedCandidates = [];
 
+  function applyQuickFilter(statusFilterVal) {
+    const sel = document.getElementById('statusViewFilter');
+    if (sel) {
+      sel.value = statusFilterVal === 'all' ? '' : statusFilterVal;
+    }
+    loadAssessmentCandidates(1);
+  }
+
+  function updateSummaryStrip(summary, syncedAt) {
+    if (summary) {
+      const el = id => document.getElementById(id);
+      if (el('sumTotalPassed')) el('sumTotalPassed').textContent = summary.total_passed ?? 0;
+      if (el('sumOfferIssued')) el('sumOfferIssued').textContent = summary.offer_issued ?? 0;
+      if (el('sumOfferPending')) el('sumOfferPending').textContent = summary.offer_pending ?? 0;
+      if (el('sumCredsPending')) el('sumCredsPending').textContent = summary.credentials_pending ?? 0;
+      if (el('sumCredsIssued')) el('sumCredsIssued').textContent = summary.credentials_issued ?? 0;
+      if (el('sumEmailFailed')) el('sumEmailFailed').textContent = summary.email_failed ?? 0;
+    }
+    const syncBadge = document.getElementById('lastSyncBadge');
+    if (syncBadge && syncedAt) {
+      try {
+        const dt = new Date(syncedAt);
+        syncBadge.textContent = `Last Sync: ${dt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`;
+        syncBadge.title = `UTC: ${syncedAt}`;
+      } catch (e) {
+        syncBadge.textContent = `Last Sync: ${syncedAt}`;
+      }
+    }
+  }
+
   async function loadAssessmentCandidates(page) {
     const tbody = document.getElementById('assessmentCandidatesTbody');
     const errBox = document.getElementById('assessmentErrorBox');
@@ -459,8 +529,9 @@
 
     currentAssessmentPage = page || 1;
     const search = (document.getElementById('assessmentSearchInput')?.value || '').trim();
-    const offerStatus = document.getElementById('offerStatusFilter')?.value || '';
-    const accountStatus = document.getElementById('accountStatusFilter')?.value || '';
+    const statusFilter = document.getElementById('statusViewFilter')?.value || '';
+    const domainFilter = document.getElementById('domainFilterSelect')?.value || '';
+    const durationFilter = document.getElementById('durationFilterSelect')?.value || '';
 
     errBox.style.display = 'none';
     if (refreshBtn) refreshBtn.disabled = true;
@@ -468,8 +539,8 @@
 
     tbody.innerHTML = `
       <tr>
-        <td colspan="11" style="padding: 2.5rem 1rem; text-align: center; color: var(--text-muted);">
-          Loading verified offer-issued candidates from Assessment Site...
+        <td colspan="12" style="padding: 2.5rem 1rem; text-align: center; color: var(--text-muted);">
+          Loading passed candidates from Assessment Portal...
         </td>
       </tr>
     `;
@@ -477,10 +548,11 @@
     try {
       const qs = new URLSearchParams({
         page: String(currentAssessmentPage),
-        per_page: '15',
+        per_page: '25',
         search: search,
-        offer_status: offerStatus,
-        account_status: accountStatus,
+        status_filter: statusFilter,
+        domain: domainFilter,
+        duration: durationFilter,
       });
 
       const res = await fetch(`/admin/api/assessment-candidates?${qs.toString()}`, {
@@ -493,7 +565,7 @@
         errBox.style.display = 'block';
         tbody.innerHTML = `
           <tr>
-            <td colspan="11" style="padding: 2.25rem 1rem; text-align: center; color: var(--text-muted);">
+            <td colspan="12" style="padding: 2.25rem 1rem; text-align: center; color: var(--text-muted);">
               No Assessment Site candidates loaded. You can retry or use the manual Application ID lookup below.
             </td>
           </tr>
@@ -501,6 +573,7 @@
         updatePaginationUI({ page: 1, pages: 1, total: 0 });
       } else {
         cachedCandidates = data.candidates || [];
+        updateSummaryStrip(data.summary, data.synced_at);
         renderAssessmentCandidatesTable(cachedCandidates);
         updatePaginationUI(data.pagination || { page: 1, pages: 1, total: cachedCandidates.length });
       }
@@ -509,7 +582,7 @@
       errBox.style.display = 'block';
       tbody.innerHTML = `
         <tr>
-          <td colspan="11" style="padding: 2.25rem 1rem; text-align: center; color: var(--text-muted);">
+          <td colspan="12" style="padding: 2.25rem 1rem; text-align: center; color: var(--text-muted);">
             Unable to load candidates.
           </td>
         </tr>
@@ -518,6 +591,41 @@
 
     if (refreshBtn) refreshBtn.disabled = false;
     if (refreshText) refreshText.textContent = 'Refresh Candidates';
+  }
+
+  function renderDomainBadge(cand) {
+    const canonLabel = cand.canonical_domain_display || (cand.canonical_domain || 'Review Required');
+    const needsReview = !!cand.domain_review_required || !cand.canonical_domain;
+    const bg = needsReview ? 'rgba(245,158,11,0.16)' : 'rgba(59,130,246,0.14)';
+    const color = needsReview ? '#FBBF24' : '#60A5FA';
+    const rawText = (cand.department || cand.internship_domain || cand.offered_role || '').trim();
+    const rawSub = (rawText && rawText.toLowerCase() !== canonLabel.toLowerCase())
+      ? `<div style="font-size:0.69rem;color:var(--text-muted);margin-top:0.15rem;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(rawText)}">${escapeHtml(rawText)}</div>`
+      : '';
+    return `
+      <span style="display:inline-block;font-size:0.72rem;font-weight:700;padding:0.18rem 0.55rem;border-radius:999px;background:${bg};color:${color};" title="${escapeHtml(cand.domain_review_reason || '')}">${escapeHtml(canonLabel)}</span>
+      ${rawSub}
+    `;
+  }
+
+  function renderOfferBadge(cand) {
+    if (cand.offer_issued) {
+      return `
+        <span style="font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.55rem; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.3);">
+          ${escapeHtml(cand.offer_status_display || 'Issued')}
+        </span>
+      `;
+    }
+    const label = cand.offer_status_display || 'Offer Pending';
+    const isErr = (cand.email_status === 'FAILED' || cand.offer_status === 'EMAIL_FAILED');
+    const bg = isErr ? 'rgba(239,68,68,0.14)' : 'rgba(245,158,11,0.14)';
+    const color = isErr ? '#FCA5A5' : '#FBBF24';
+    const border = isErr ? 'rgba(239,68,68,0.3)' : 'rgba(245,158,11,0.3)';
+    return `
+      <span style="font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.55rem; border-radius: 999px; background: ${bg}; color: ${color}; border: 1px solid ${border};">
+        ${escapeHtml(label)}
+      </span>
+    `;
   }
 
   function renderAccountBadge(cand) {
@@ -558,8 +666,8 @@
     if (!candidates.length) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="11" style="padding: 2.75rem 1rem; text-align: center; color: var(--text-muted);">
-            No offer-issued Assessment Site candidates match your current search or filter criteria.
+          <td colspan="12" style="padding: 2.75rem 1rem; text-align: center; color: var(--text-muted);">
+            No passed Assessment Portal candidates match your current search or filter criteria.
           </td>
         </tr>
       `;
@@ -569,11 +677,19 @@
     tbody.innerHTML = candidates.map((c, idx) => {
       let actionHtml = '';
       if (!c.account_created) {
-        actionHtml = `
-          <button type="button" onclick="openIssueModal(${idx})" class="btn btn-primary btn-sm" style="font-size: 0.76rem; font-weight: 700; padding: 0.4rem 0.85rem;">
-            Issue Credentials
-          </button>
-        `;
+        if (c.offer_issued) {
+          actionHtml = `
+            <button type="button" onclick="openIssueModal(${idx})" class="btn btn-primary btn-sm" style="font-size: 0.76rem; font-weight: 700; padding: 0.4rem 0.85rem;">
+              Issue Credentials
+            </button>
+          `;
+        } else {
+          actionHtml = `
+            <button type="button" disabled title="Offer letter approval &amp; issuance required before issuing portal credentials" class="btn btn-secondary btn-sm" style="font-size: 0.74rem; opacity: 0.65; cursor: not-allowed;">
+              Offer Pending
+            </button>
+          `;
+        }
       } else if (c.can_retry_email) {
         actionHtml = `
           <div style="display: flex; justify-content: flex-end; gap: 0.4rem;">
@@ -589,25 +705,30 @@
           : `<span style="font-size: 0.76rem; color: var(--text-muted);">Issued</span>`;
       }
 
+      const scoreText = (c.assessment_score !== null && c.assessment_score !== undefined)
+        ? `${Number(c.assessment_score).toFixed(1).replace(/\.0$/, '')}%`
+        : '—';
+
       return `
         <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-          <td style="padding: 0.9rem 1rem; white-space: nowrap;">
-            <span class="mono" style="font-size: 0.78rem; font-weight: 700; color: #60A5FA; background: rgba(59,130,246,0.12); padding: 0.2rem 0.55rem; border-radius: 6px;">${escapeHtml(c.application_id || c.candidate_id)}</span>
+          <td style="padding: 0.85rem 0.9rem; white-space: nowrap;">
+            <span class="mono" style="font-size: 0.77rem; font-weight: 700; color: #60A5FA; background: rgba(59,130,246,0.12); padding: 0.2rem 0.55rem; border-radius: 6px;">${escapeHtml(c.application_id || c.candidate_id)}</span>
           </td>
-          <td style="padding: 0.9rem 1rem; font-weight: 600; color: var(--text-primary);">${escapeHtml(c.candidate_name)}</td>
-          <td style="padding: 0.9rem 1rem; color: var(--text-muted);">${escapeHtml(c.email || 'Missing')}</td>
-          <td style="padding: 0.9rem 1rem; color: var(--text-muted); white-space: nowrap;">${escapeHtml(c.mobile || '—')}</td>
-          <td style="padding: 0.9rem 1rem; color: var(--text-primary);">${escapeHtml(c.department || '—')}</td>
-          <td style="padding: 0.9rem 1rem; color: var(--text-primary);">${escapeHtml(c.offered_role || 'Intern')}</td>
-          <td style="padding: 0.9rem 1rem; white-space: nowrap; font-weight: 600; color: #A78BFA;">${escapeHtml(c.duration || '1 Month')}</td>
-          <td style="padding: 0.9rem 1rem; white-space: nowrap;">
-            <span style="font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.55rem; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.3);">
-              ${escapeHtml(c.offer_status_display || 'Issued')}
+          <td style="padding: 0.85rem 0.9rem; font-weight: 600; color: var(--text-primary);">${escapeHtml(c.candidate_name)}</td>
+          <td style="padding: 0.85rem 0.9rem; color: var(--text-muted);">${escapeHtml(c.email || 'Missing')}</td>
+          <td style="padding: 0.85rem 0.9rem; color: var(--text-muted); white-space: nowrap;">${escapeHtml(c.mobile || '—')}</td>
+          <td style="padding: 0.85rem 0.9rem;">${renderDomainBadge(c)}</td>
+          <td style="padding: 0.85rem 0.9rem; white-space: nowrap; font-weight: 600; color: #A78BFA;">${escapeHtml(c.duration || '1 Month')}</td>
+          <td style="padding: 0.85rem 0.9rem; white-space: nowrap; font-weight: 700; color: #34D399;">${escapeHtml(scoreText)}</td>
+          <td style="padding: 0.85rem 0.9rem; white-space: nowrap;">
+            <span style="font-size: 0.72rem; font-weight: 700; padding: 0.18rem 0.55rem; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34D399;">
+              ${escapeHtml(c.assessment_status || 'Passed')}
             </span>
           </td>
-          <td style="padding: 0.9rem 1rem; white-space: nowrap;">${renderAccountBadge(c)}</td>
-          <td style="padding: 0.9rem 1rem; white-space: nowrap;">${renderEmailBadge(c)}</td>
-          <td style="padding: 0.9rem 1rem; text-align: right; white-space: nowrap;">${actionHtml}</td>
+          <td style="padding: 0.85rem 0.9rem; white-space: nowrap;">${renderOfferBadge(c)}</td>
+          <td style="padding: 0.85rem 0.9rem; white-space: nowrap;">${renderAccountBadge(c)}</td>
+          <td style="padding: 0.85rem 0.9rem; white-space: nowrap;">${renderEmailBadge(c)}</td>
+          <td style="padding: 0.85rem 0.9rem; text-align: right; white-space: nowrap;">${actionHtml}</td>
         </tr>
       `;
     }).join('');
@@ -618,7 +739,7 @@
     totalAssessmentPages = pg.pages || 1;
     const total = pg.total ?? 0;
 
-    document.getElementById('assessmentPaginationInfo').textContent = `Showing ${cachedCandidates.length} of ${total} offer-issued candidate(s)`;
+    document.getElementById('assessmentPaginationInfo').textContent = `Showing ${cachedCandidates.length} of ${total} passed candidate(s)`;
     document.getElementById('pageIndicator').textContent = `Page ${currentAssessmentPage} of ${totalAssessmentPages}`;
     document.getElementById('prevPageBtn').disabled = currentAssessmentPage <= 1;
     document.getElementById('nextPageBtn').disabled = currentAssessmentPage >= totalAssessmentPages;

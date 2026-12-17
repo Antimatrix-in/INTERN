@@ -396,12 +396,14 @@ class Phase51Domains40JsonAllocationTestCase(unittest.TestCase):
         self.assertIn('Meera Analyst', e_da.data.decode('utf-8'))
         self.assertNotIn('Unknown Domain Intern', e_da.data.decode('utf-8'))
 
-        # Student with Pending Allocation sees clean notice on student dashboard without cross-domain leak
+        # Student dashboard must NOT expose internal pending allocation or domain review messages
         self.client.get('/logout')
         self.client.post('/login', data={'employee_id': 'AM-INT-UNK9', 'password': 'TestPass@123'}, follow_redirects=True)
         s_dash = self.client.get('/dashboard')
         self.assertEqual(s_dash.status_code, 200)
-        self.assertIn('Pending Allocation', s_dash.data.decode('utf-8'))
+        body = s_dash.data.decode('utf-8')
+        self.assertNotIn('Pending Allocation', body)
+        self.assertNotIn('under administrator review', body)
 
     @patch('app.services.candidate_onboarding_service.AssessmentSiteClient.fetch_candidate_by_id')
     @patch('app.services.candidate_onboarding_service.OnboardingEmailService.send_activation_email')

@@ -425,21 +425,6 @@
           </a>
         </div>
       </section>
-      {% elif internship %}
-      <section class="surface-card dashboard-project-card" aria-label="Project Pending Allocation">
-        <div class="project-card-top">
-          <span class="field-label">Project Allocation</span>
-          <span class="status-tag status-tag-approaching">Pending Allocation</span>
-        </div>
-        <h2 class="dashboard-project-title">Awaiting Domain-Matched Project Allocation</h2>
-        <p class="dashboard-project-desc">
-          {% if internship.domain_review_required %}
-            Your registered internship domain is currently under administrator review. Once verified, a matching {{ ov_duration }}-Month project will appear here automatically.
-          {% else %}
-            A matching {{ internship.canonical_domain_display }} ({{ ov_duration }}-Month) project is being prepared for your enrollment. Please check back shortly or contact your coordinator.
-          {% endif %}
-        </p>
-      </section>
       {% endif %}
 
       <!-- 3B. Internship Weekly Timeline -->

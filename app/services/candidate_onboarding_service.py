@@ -129,10 +129,15 @@ class CandidateOnboardingService:
         cls,
         candidates: List[Dict[str, Any]],
         account_filter: str = '',
+        offer_filter: str = '',
+        domain_filter: str = '',
+        duration_filter: str = '',
     ) -> List[Dict[str, Any]]:
         """Attach Internship Portal account creation & email delivery tracking to fetched candidates."""
         if not candidates:
             return []
+
+        from app.services.domain_service import DomainService
 
         cand_ids = [c['candidate_id'] for c in candidates if c.get('candidate_id')]
         emails = [c['email'].lower() for c in candidates if c.get('email')]
@@ -163,6 +168,9 @@ class CandidateOnboardingService:
 
         enriched: List[Dict[str, Any]] = []
         acc_filter_clean = (account_filter or '').strip().lower()
+        offer_filter_clean = (offer_filter or '').strip().lower()
+        domain_filter_clean = (domain_filter or '').strip().upper()
+        duration_filter_clean = (duration_filter or '').strip().lower()
 
         for cand in candidates:
             cid = cand.get('candidate_id', '').upper()
@@ -172,6 +180,10 @@ class CandidateOnboardingService:
             existing_app = existing_app_by_no.get(cid)
 
             item = dict(cand)
+            offer_issued = bool(item['offer_issued']) if 'offer_issued' in item else AssessmentSiteClient.is_offer_issued(item)
+            item['offer_issued'] = offer_issued
+            if not item.get('offer_status_display'):
+                item['offer_status_display'] = AssessmentSiteClient._format_offer_status_display(item, offer_issued)
 
             if issuance and issuance.user_id:
                 item['account_created'] = True
@@ -192,7 +204,7 @@ class CandidateOnboardingService:
                     item['email_status_display'] = 'Pending'
                 item['employee_id'] = issuance.employee_id
                 item['login_user_id'] = issuance.login_user_id or (issuance.user.login_user_id if issuance.user else None)
-                item['department'] = item.get('department') or issuance.department or ''
+                item['department'] = item.get('department') or item.get('internship_domain') or issuance.department or ''
                 item['student_id'] = issuance.student_id
                 item['internship_id'] = issuance.internship_id
                 item['credentials_issued_at'] = issuance.credentials_issued_at.isoformat() if issuance.credentials_issued_at else None
@@ -202,6 +214,7 @@ class CandidateOnboardingService:
                 item['issued_by_name'] = (issuance.issuer.full_name or issuance.issuer.email) if issuance.issuer else None
                 item['error_details'] = issuance.error_details
                 item['can_issue'] = False
+                item['offer_pending_lock'] = False
                 item['can_retry_email'] = issuance.issuance_status in ('EMAIL_FAILED', 'ACCOUNT_CREATED_EMAIL_PENDING')
             elif existing_user or (existing_app and existing_app.is_converted_to_employee):
                 emp_id = existing_user.employee_id if existing_user else (existing_app.converted_employee_id if existing_app else None)
@@ -225,12 +238,16 @@ class CandidateOnboardingService:
                 item['issued_by_name'] = None
                 item['error_details'] = None
                 item['can_issue'] = False
+                item['offer_pending_lock'] = False
                 item['can_retry_email'] = False
             else:
                 item['account_created'] = False
                 item['account_status'] = 'Pending'
-                item['issuance_status'] = 'OFFER_ISSUED_PENDING'
-                item['issuance_status_label'] = CandidateAccountIssuance.STATUS_LABELS['OFFER_ISSUED_PENDING']
+                item['issuance_status'] = 'OFFER_ISSUED_PENDING' if offer_issued else 'OFFER_PENDING'
+                item['issuance_status_label'] = (
+                    CandidateAccountIssuance.STATUS_LABELS['OFFER_ISSUED_PENDING']
+                    if offer_issued else 'Passed Assessment — Offer Pending'
+                )
                 item['email_delivery_status'] = 'PENDING'
                 item['email_status_display'] = 'Pending'
                 item['employee_id'] = None
@@ -243,17 +260,13 @@ class CandidateOnboardingService:
                 item['retry_history'] = []
                 item['issued_by_name'] = None
                 item['error_details'] = None
-                item['can_issue'] = True
+                item['can_issue'] = offer_issued
+                item['offer_pending_lock'] = not offer_issued
                 item['can_retry_email'] = False
 
-            if acc_filter_clean == 'created' and not item['account_created']:
-                continue
-            if acc_filter_clean in ('pending', 'not_created') and item['account_created']:
-                continue
-
-            from app.services.domain_service import DomainService
             canon_dom, dom_rev_req, dom_rev_reason, _ = DomainService.resolve_candidate_domain(
-                item.get('department'), item.get('offered_role')
+                item.get('department') or item.get('internship_domain'),
+                item.get('offered_role') or item.get('internship_role'),
             )
             item['canonical_domain'] = canon_dom
             item['canonical_domain_display'] = DomainService.get_display_name(canon_dom) if canon_dom else 'Review Required'
@@ -262,7 +275,65 @@ class CandidateOnboardingService:
 
             enriched.append(item)
 
-        return enriched
+        return cls.filter_enriched_candidates(
+            enriched,
+            account_filter=account_filter,
+            offer_filter=offer_filter,
+            domain_filter=domain_filter,
+            duration_filter=duration_filter,
+        )
+
+    @staticmethod
+    def filter_enriched_candidates(
+        candidates: List[Dict[str, Any]],
+        account_filter: str = '',
+        offer_filter: str = '',
+        domain_filter: str = '',
+        duration_filter: str = '',
+    ) -> List[Dict[str, Any]]:
+        """Filter already-enriched candidate records without triggering additional database queries."""
+        acc_filter_clean = (account_filter or '').strip().lower()
+        offer_filter_clean = (offer_filter or '').strip().lower()
+        domain_filter_clean = (domain_filter or '').strip().upper()
+        duration_filter_clean = (duration_filter or '').strip().lower()
+
+        if not any((acc_filter_clean, offer_filter_clean, domain_filter_clean, duration_filter_clean)):
+            return list(candidates)
+
+        filtered: List[Dict[str, Any]] = []
+        for item in candidates:
+            offer_issued = bool(item.get('offer_issued'))
+            canon_dom = item.get('canonical_domain')
+            dom_rev_req = bool(item.get('domain_review_required'))
+
+            if offer_filter_clean == 'issued' and not offer_issued:
+                continue
+            if offer_filter_clean in ('pending', 'not_issued') and offer_issued:
+                continue
+
+            if acc_filter_clean == 'created' and not item.get('account_created'):
+                continue
+            if acc_filter_clean in ('pending', 'not_created') and item.get('account_created'):
+                continue
+            if acc_filter_clean == 'email_failed' and (item.get('email_delivery_status') or '').upper() != 'FAILED':
+                continue
+
+            if domain_filter_clean and domain_filter_clean != 'ALL':
+                if domain_filter_clean == 'REVIEW_REQUIRED':
+                    if not dom_rev_req:
+                        continue
+                elif canon_dom != domain_filter_clean:
+                    continue
+
+            if duration_filter_clean and duration_filter_clean != 'all':
+                dmonths = int(item.get('duration_months') or 1)
+                if duration_filter_clean in ('1', '1m', '1_month') and dmonths != 1:
+                    continue
+                if duration_filter_clean in ('3', '3m', '3_month', '3_months') and dmonths != 3:
+                    continue
+
+            filtered.append(item)
+        return filtered
 
     @classmethod
     def _create_portal_account_records(
