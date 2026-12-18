@@ -38,7 +38,7 @@ class AssessmentSiteClient:
         }
 
     @classmethod
-    def _build_auth_headers(cls, canonical_message: str = '') -> Dict[str, str]:
+    def _build_auth_headers(cls, canonical_message: Any = '') -> Dict[str, str]:
         cfg = cls._get_config()
         headers = {
             'Accept': 'application/json',
@@ -50,7 +50,10 @@ class AssessmentSiteClient:
 
         if cfg['sync_secret']:
             ts = str(int(time.time()))
-            payload = f"{ts}.{canonical_message}".encode('utf-8')
+            if isinstance(canonical_message, (bytes, bytearray)):
+                payload = f"{ts}.".encode('utf-8') + bytes(canonical_message)
+            else:
+                payload = f"{ts}.{canonical_message}".encode('utf-8')
             sig = hmac.new(cfg['sync_secret'].encode('utf-8'), payload, hashlib.sha256).hexdigest()
             headers['X-Sync-Timestamp'] = ts
             headers['X-Sync-Signature'] = sig
@@ -494,3 +497,97 @@ class AssessmentSiteClient:
         """Verify individual passed candidate directly from Assessment Site passed-candidates API."""
         cfg = cls._get_config()
         return cls._fetch_single_from_endpoint(cfg['passed_endpoint'], candidate_id, require_offer_issued=False)
+
+    @classmethod
+    def issue_offer_for_candidate(
+        cls,
+        candidate_id: str,
+        *,
+        confirm_approval: bool = False,
+        joining_date: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Invoke Assessment Portal's authenticated server-to-server POST offer-issuance endpoint
+        using existing offer templates, approval gates, and Brevo email delivery.
+        """
+        import json as _json
+
+        cid = str(candidate_id or '').strip()
+        if not cid:
+            return {'success': False, 'status_code': 400, 'error': 'Candidate ID is required.'}
+
+        cfg = cls._get_config()
+        endpoint_path = f"/api/v1/candidates/{cid}/issue-offer"
+        url = f"{cfg['base_url']}{endpoint_path}"
+
+        payload_dict: Dict[str, Any] = {'confirm_approval': bool(confirm_approval)}
+        if joining_date:
+            payload_dict['joining_date'] = str(joining_date).strip()
+
+        raw_body = _json.dumps(payload_dict, separators=(',', ':')).encode('utf-8')
+        headers = cls._build_auth_headers(raw_body)
+        headers['Content-Type'] = 'application/json'
+
+        try:
+            resp = requests.post(
+                url,
+                data=raw_body,
+                headers=headers,
+                timeout=max(int(cfg['timeout'] or 10), 35),
+            )
+        except requests.Timeout:
+            return {
+                'success': False,
+                'error_code': 'TIMEOUT',
+                'status_code': 504,
+                'error': 'Assessment Site timed out while generating or dispatching the offer letter.',
+            }
+        except requests.RequestException:
+            return {
+                'success': False,
+                'error_code': 'UNAVAILABLE',
+                'status_code': 503,
+                'error': 'Assessment Site is currently unavailable. Could not dispatch offer letter.',
+            }
+
+        try:
+            body = resp.json() if resp.text else {}
+        except ValueError:
+            body = {}
+
+        if resp.status_code in (401, 403):
+            err = cls._handle_http_error(resp, url)
+            return err
+
+        if isinstance(body, dict):
+            raw_cand = body.get('candidate')
+            norm_cand = cls.normalize_candidate(raw_cand) if isinstance(raw_cand, dict) else None
+            if resp.status_code == 200 and body.get('success'):
+                return {
+                    'success': True,
+                    'status_code': 200,
+                    'already_issued': bool(body.get('already_issued')),
+                    'offer_issued': bool(body.get('offer_issued', True)),
+                    'offer_id': body.get('offer_id'),
+                    'offer_letter_number': body.get('offer_letter_number'),
+                    'offer_status': body.get('offer_status'),
+                    'email_status': body.get('email_status'),
+                    'message': body.get('message') or 'Offer letter issued and emailed successfully.',
+                    'candidate': norm_cand,
+                }
+            return {
+                'success': False,
+                'status_code': resp.status_code,
+                'error_code': body.get('error_code') or ('APPROVAL_REQUIRED' if resp.status_code == 409 else 'OFFER_ISSUANCE_FAILED'),
+                'approval_required': bool(body.get('approval_required')),
+                'approval_url': body.get('approval_url'),
+                'offer_id': body.get('offer_id'),
+                'offer_letter_number': body.get('offer_letter_number'),
+                'offer_status': body.get('offer_status'),
+                'email_status': body.get('email_status'),
+                'error': body.get('error') or body.get('message') or f'Assessment Site returned HTTP {resp.status_code}.',
+                'candidate': norm_cand,
+            }
+
+        err = cls._handle_http_error(resp, url)
+        return err

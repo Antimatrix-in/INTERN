@@ -153,9 +153,9 @@
                 sandbox=""
                 title="Onboarding Email Preview"
                 srcdoc="{{ preview.html_body|e if preview else '' }}"
-                style="width:100%;height:540px;border:1px solid var(--border-subtle);border-radius:10px;background:#f1f5f9;"></iframe>
+                style="width:100%;height:640px;border:1px solid var(--border-subtle);border-radius:10px;background:#f1f5f9;"></iframe>
 
-        <pre id="emailTextPreview" style="display:none;width:100%;height:540px;box-sizing:border-box;overflow:auto;margin:0;padding:1rem;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-input);color:var(--text-primary);font-family:var(--font-mono);font-size:0.8rem;line-height:1.55;white-space:pre-wrap;">{{ preview.text_body if preview else '' }}</pre>
+        <pre id="emailTextPreview" style="display:none;width:100%;height:640px;box-sizing:border-box;overflow:auto;margin:0;padding:1rem;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-input);color:var(--text-primary);font-family:var(--font-mono);font-size:0.8rem;line-height:1.55;white-space:pre-wrap;">{{ preview.text_body if preview else '' }}</pre>
       </div>
     </div>
 

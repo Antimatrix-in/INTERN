@@ -593,11 +593,14 @@ class CandidateOnboardingService:
                             issuance.candidate_name = candidate.get('candidate_name') or user.full_name
                             issuance.candidate_email = email_clean
                             issuance.candidate_phone = candidate.get('mobile')
-                            issuance.department = candidate.get('department') or None
-                            issuance.offered_role = candidate.get('offered_role') or 'Intern'
+                            issuance.department = candidate.get('department') or candidate.get('internship_domain') or None
+                            issuance.offered_role = OnboardingEmailService.resolve_authoritative_role(
+                                candidate.get('offered_role'),
+                                department=issuance.department,
+                            )
                             issuance.canonical_domain = internship.canonical_domain
                             issuance.domain_review_required = bool(internship.domain_review_required)
-                            issuance.internship_duration = candidate.get('duration') or '1 Month'
+                            issuance.internship_duration = OnboardingEmailService.normalize_duration_display(candidate.get('duration'))
                             issuance.offer_status = candidate.get('offer_status') or 'ISSUED'
                             issuance.offer_verified_at = now
                             issuance.user_id = user.id
@@ -682,6 +685,7 @@ class CandidateOnboardingService:
             employee_id=user.employee_id,
             user_id=user.login_user_id,
             activation_url=activation_url,
+            department=issuance.department,
         )
 
         if email_ok:
@@ -773,6 +777,7 @@ class CandidateOnboardingService:
             employee_id=user.employee_id or '',
             user_id=getattr(user, 'login_user_id', None) or issuance.login_user_id,
             activation_url=activation_url,
+            department=issuance.department,
         )
 
         if email_ok:

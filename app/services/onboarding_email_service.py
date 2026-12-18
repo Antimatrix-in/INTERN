@@ -46,24 +46,17 @@ DEFAULT_ONBOARDING_BODY = """Dear {{employee_name}},
 
 Congratulations! Your internship offer with Anti-Matrix has been confirmed and your Internship Portal account is ready for activation.
 
-Your Onboarding & Login Details:
-- Candidate Name: {{candidate_name}}
-- Login User ID: {{user_id}}
-- Employee ID: {{employee_id}}
-- Internship Role: {{internship_role}}
-- Internship Duration: {{internship_duration}}
-- Internship Portal URL: {{portal_url}}
+Your onboarding details and Internship Portal credentials are presented below. Use the single-use activation link (valid for {{activation_expiry}}) to set your password and activate your account.
 
-Activate Your Account & Set Your Password:
-Use the single-use activation link below (valid for {{activation_expiry}}) to create your own secure password:
+Activation Link:
 {{activation_link}}
 
-Basic Login Instructions:
+Getting Started:
 1. Open the activation link above and set a strong password (minimum 8 characters).
 2. Visit {{portal_url}}/login after activating your account.
-3. Sign in using your Login User ID ({{user_id}}) or Employee ID ({{employee_id}}) and your new password.
+3. Sign in using your Login User ID ({{user_id}}) or Employee ID ({{employee_id}}) and your chosen password.
 
-For support, reach us at {{support_email}}."""
+For assistance, please contact {{support_email}}."""
 
 _PLACEHOLDER_TOKEN_RE = re.compile(r'\{\{\s*([a-zA-Z0-9_]+)\s*\}\}')
 _HTML_TAG_RE = re.compile(r'<\s*/?\s*[a-zA-Z!][^>]*>')
@@ -307,6 +300,40 @@ class OnboardingEmailService:
 
         return _PLACEHOLDER_TOKEN_RE.sub(_replace, base)
 
+    @staticmethod
+    def normalize_duration_display(raw_duration: Optional[str]) -> str:
+        """Normalize raw database duration values (e.g. '1_month', '3_months') for human-readable display."""
+        txt = str(raw_duration or '').strip()
+        low = txt.lower()
+        if '3' in low or 'three' in low:
+            return '3 Months'
+        if '1' in low or 'one' in low:
+            return '1 Month'
+        return txt or '1 Month'
+
+    @staticmethod
+    def resolve_authoritative_role(offered_role: Optional[str], department: Optional[str] = None) -> str:
+        """Resolve authoritative role and internship domain rather than generic 'Internship' placeholder."""
+        from app.services.domain_service import DomainService
+
+        role_txt = str(offered_role or '').strip()
+        dept_txt = str(department or '').strip()
+        generic = {'', 'intern', 'internship', 'engineering & technology', 'general'}
+        if role_txt.lower() not in generic:
+            canon = DomainService.normalize_domain(dept_txt)
+            if canon:
+                disp = DomainService.get_display_name(canon)
+                if disp.lower() not in role_txt.lower() and canon.lower() not in role_txt.lower():
+                    return f"{role_txt} ({disp})"
+            return role_txt
+
+        canon, _, _, _ = DomainService.resolve_candidate_domain(dept_txt, role_txt)
+        if canon:
+            return f"{DomainService.get_display_name(canon)} Intern"
+        if dept_txt and dept_txt.lower() not in generic:
+            return f"{dept_txt} Intern"
+        return 'Intern'
+
     @classmethod
     def build_onboarding_email(
         cls,
@@ -320,27 +347,32 @@ class OnboardingEmailService:
         user_id: Optional[str] = None,
         employee_name: Optional[str] = None,
         username: Optional[str] = None,
+        department: Optional[str] = None,
         subject_override: Optional[str] = None,
         body_override: Optional[str] = None,
     ) -> Tuple[str, str, str]:
         """
         Build (subject, plain_text_body, html_body) using the active saved template
         (or validated overrides for live admin preview).
-        All user-provided content is HTML-escaped; never includes plaintext passwords.
+        Uses the official Anti-Matrix logo on a clean white header and a two-column
+        presentation table; all user-provided values are HTML-escaped and plaintext
+        passwords are never exposed.
         """
         mcfg = cls._get_mail_config()
         portal_url = mcfg['portal_url']
         support_email = mcfg['support_email']
         company_website = mcfg['company_website']
         expiry_hours = mcfg['expiry_hours']
+        logo_url = f"{portal_url}/static/img/official_logo.png"
 
         cand_name_clean = str(candidate_name or 'Candidate').strip()
         emp_name_clean = str(employee_name or cand_name_clean or 'Employee').strip()
-        role_clean = str(offered_role or 'Intern').strip()
-        duration_clean = str(internship_duration or '1 Month').strip()
+        role_clean = cls.resolve_authoritative_role(offered_role, department=department)
+        duration_clean = cls.normalize_duration_display(internship_duration)
         cand_id_clean = str(candidate_id or '').strip()
         emp_id_clean = str(employee_id or '').strip()
         login_uid_clean = str(user_id or username or emp_id_clean).strip()
+        username_clean = str(username or login_uid_clean).strip()
         expiry_label = f"{expiry_hours} hours"
 
         context: Dict[str, str] = {
@@ -370,104 +402,151 @@ class OnboardingEmailService:
         rendered_plain_message = cls._substitute_placeholders(tmpl_body, context, escape_html=False)
         text_body = (
             f"{rendered_plain_message}\n\n"
-            f"Candidate Reference ID: {cand_id_clean}\n"
-            f"For assistance, contact us at {support_email}.\n\n"
+            f"Onboarding Credentials Summary\n"
+            f"Candidate Name       : {cand_name_clean}\n"
+            f"Login User ID        : {login_uid_clean}\n"
+            f"Employee ID          : {emp_id_clean}\n"
+            f"Username             : {username_clean}\n"
+            f"Candidate Ref ID     : {cand_id_clean}\n"
+            f"Internship Role      : {role_clean}\n"
+            f"Internship Duration  : {duration_clean}\n"
+            f"Internship Portal URL: {portal_url}\n\n"
             f"Best Regards,\n"
-            f"Anti-Matrix Onboarding Team\n"
+            f"Anti-Matrix Internship Team\n"
+            f"{support_email}\n"
             f"{company_website}\n"
         )
 
-        # Escape template text & substituted values strictly before embedding in HTML
+        # Strip legacy markdown hyphen bullets from plain-text paragraphs in HTML rendering
+        # because structured candidate details appear in the aligned two-column HTML table.
         escaped_body_text = cls._substitute_placeholders(tmpl_body, context, escape_html=True)
+        body_blocks = []
+        for raw_block in escaped_body_text.split('\n\n'):
+            lines = [ln for ln in raw_block.split('\n') if ln.strip()]
+            cleaned_lines = [ln[2:].strip() if ln.lstrip().startswith('- ') else ln for ln in lines]
+            if cleaned_lines:
+                body_blocks.append('<br>'.join(cleaned_lines))
+
         paragraphs_html = "".join(
-            f'<p style="font-size:14px;line-height:1.65;color:#334155;margin:0 0 14px;">{line.replace(chr(10), "<br>")}</p>'
-            for line in escaped_body_text.split('\n\n')
-            if line.strip()
+            f'<p style="font-size:14px;line-height:1.65;color:#334155;margin:0 0 14px;">{blk}</p>'
+            for blk in body_blocks
         )
 
-        e_name = html.escape(emp_name_clean)
+        e_cand_name = html.escape(cand_name_clean)
         e_role = html.escape(role_clean)
         e_duration = html.escape(duration_clean)
         e_cand_id = html.escape(cand_id_clean)
         e_emp_id = html.escape(emp_id_clean)
         e_user_id = html.escape(login_uid_clean)
-        e_username = html.escape(str(username or login_uid_clean).strip())
+        e_username = html.escape(username_clean)
         e_portal = html.escape(portal_url)
         e_activation = html.escape(str(activation_url or '').strip())
         e_expiry = html.escape(expiry_label)
         e_support = html.escape(support_email)
         e_website = html.escape(company_website)
+        e_logo_url = html.escape(logo_url)
 
         html_body = f"""<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
-<body style="margin:0;padding:0;background:#f1f5f9;font-family:'Segoe UI',Arial,sans-serif;color:#1e293b;">
-  <div style="max-width:640px;margin:28px auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
-    <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);padding:26px 32px;text-align:center;">
-      <div style="font-size:20px;font-weight:800;letter-spacing:0.1em;color:#ffffff;">ANTI-MATRIX</div>
-      <div style="font-size:12px;color:#93c5fd;margin-top:4px;letter-spacing:0.06em;">INTERNSHIP PORTAL ONBOARDING</div>
-    </div>
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f1f5f9;width:100%;">
+    <tr>
+      <td align="center" style="padding:28px 14px;">
+        <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;width:100%;background-color:#ffffff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden;">
+          <!-- Clean White Header with Official Anti-Matrix Logo -->
+          <tr>
+            <td align="center" style="background-color:#ffffff;padding:28px 32px 22px;border-bottom:1px solid #e2e8f0;">
+              <img src="{e_logo_url}" alt="Anti-Matrix Official Logo" width="220" style="display:block;margin:0 auto;width:220px;max-width:100%;height:auto;border:0;">
+              <div style="font-size:11px;font-weight:700;color:#475569;margin-top:10px;letter-spacing:0.14em;text-transform:uppercase;">INTERNSHIP PORTAL ONBOARDING</div>
+            </td>
+          </tr>
 
-    <div style="padding:30px 32px;">
-      <div style="margin-bottom:22px;">
-        {paragraphs_html}
-      </div>
+          <!-- Main Body -->
+          <tr>
+            <td style="padding:30px 32px;">
+              {paragraphs_html}
 
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:18px 20px;margin-bottom:24px;">
-        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#475569;margin-bottom:10px;">Account Credentials Summary ({e_name})</div>
-        <table style="width:100%;border-collapse:collapse;">
-          <tr>
-            <td style="padding:7px 0;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;">Login User ID</td>
-            <td style="padding:7px 0;color:#2563eb;font-size:14px;font-weight:800;font-family:monospace;text-align:right;border-bottom:1px solid #e2e8f0;">{e_user_id}</td>
+              <!-- Aligned Two-Column Onboarding Details Table -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin:20px 0 24px;">
+                <tr>
+                  <td colspan="2" style="padding:14px 18px 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#475569;border-bottom:1px solid #e2e8f0;">
+                    Internship Portal Account Details
+                  </td>
+                </tr>
+                <tr>
+                  <td width="42%" style="width:42%;padding:10px 18px;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;vertical-align:top;">Candidate Name</td>
+                  <td width="58%" align="right" style="width:58%;padding:10px 18px;color:#0f172a;font-size:13px;font-weight:700;text-align:right;border-bottom:1px solid #e2e8f0;vertical-align:top;">{e_cand_name}</td>
+                </tr>
+                <tr>
+                  <td width="42%" style="width:42%;padding:10px 18px;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;vertical-align:top;">Login User ID</td>
+                  <td width="58%" align="right" style="width:58%;padding:10px 18px;color:#15803d;font-size:14px;font-weight:800;font-family:'Consolas','Courier New',monospace;text-align:right;border-bottom:1px solid #e2e8f0;vertical-align:top;">{e_user_id}</td>
+                </tr>
+                <tr>
+                  <td width="42%" style="width:42%;padding:10px 18px;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;vertical-align:top;">Employee ID</td>
+                  <td width="58%" align="right" style="width:58%;padding:10px 18px;color:#0f172a;font-size:13px;font-weight:700;font-family:'Consolas','Courier New',monospace;text-align:right;border-bottom:1px solid #e2e8f0;vertical-align:top;">{e_emp_id}</td>
+                </tr>
+                <tr>
+                  <td width="42%" style="width:42%;padding:10px 18px;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;vertical-align:top;">Username</td>
+                  <td width="58%" align="right" style="width:58%;padding:10px 18px;color:#0f172a;font-size:13px;font-weight:600;text-align:right;border-bottom:1px solid #e2e8f0;vertical-align:top;word-break:break-all;">{e_username}</td>
+                </tr>
+                <tr>
+                  <td width="42%" style="width:42%;padding:10px 18px;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;vertical-align:top;">Application Reference ID</td>
+                  <td width="58%" align="right" style="width:58%;padding:10px 18px;color:#0f172a;font-size:13px;font-weight:700;font-family:'Consolas','Courier New',monospace;text-align:right;border-bottom:1px solid #e2e8f0;vertical-align:top;">{e_cand_id}</td>
+                </tr>
+                <tr>
+                  <td width="42%" style="width:42%;padding:10px 18px;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;vertical-align:top;">Internship Role</td>
+                  <td width="58%" align="right" style="width:58%;padding:10px 18px;color:#0f172a;font-size:13px;font-weight:700;text-align:right;border-bottom:1px solid #e2e8f0;vertical-align:top;">{e_role}</td>
+                </tr>
+                <tr>
+                  <td width="42%" style="width:42%;padding:10px 18px;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;vertical-align:top;">Internship Duration</td>
+                  <td width="58%" align="right" style="width:58%;padding:10px 18px;color:#0f172a;font-size:13px;font-weight:700;text-align:right;border-bottom:1px solid #e2e8f0;vertical-align:top;">{e_duration}</td>
+                </tr>
+                <tr>
+                  <td width="42%" style="width:42%;padding:11px 18px;color:#64748b;font-size:13px;font-weight:600;vertical-align:top;">Internship Portal URL</td>
+                  <td width="58%" align="right" style="width:58%;padding:11px 18px;font-size:13px;font-weight:700;text-align:right;vertical-align:top;word-break:break-all;"><a href="{e_portal}" style="color:#15803d;text-decoration:none;">{e_portal}</a></td>
+                </tr>
+              </table>
+
+              <!-- Activation Section -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:22px 0;">
+                <tr>
+                  <td align="center" style="padding:6px 0 12px;">
+                    <a href="{e_activation}" style="display:inline-block;background-color:#15803d;color:#ffffff;font-weight:700;font-size:15px;padding:14px 30px;border-radius:8px;text-decoration:none;">
+                      Activate My Account
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="font-size:12px;color:#64748b;padding-top:4px;">
+                    This single-use activation link expires in {e_expiry}.
+                  </td>
+                </tr>
+              </table>
+
+              <p style="font-size:12px;color:#64748b;line-height:1.55;word-break:break-all;margin:0 0 16px;">
+                If the button above does not work, copy and open this fallback activation URL:<br>
+                <a href="{e_activation}" style="color:#15803d;">{e_activation}</a>
+              </p>
+
+              <p style="font-size:13px;color:#334155;margin:0;">
+                Need assistance? Reach us at <a href="mailto:{e_support}" style="color:#15803d;font-weight:600;">{e_support}</a>.
+              </p>
+            </td>
           </tr>
+
+          <!-- Official Footer -->
           <tr>
-            <td style="padding:7px 0;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;">Employee ID</td>
-            <td style="padding:7px 0;color:#0f172a;font-size:14px;font-weight:700;font-family:monospace;text-align:right;border-bottom:1px solid #e2e8f0;">{e_emp_id}</td>
-          </tr>
-          <tr>
-            <td style="padding:7px 0;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;">Username</td>
-            <td style="padding:7px 0;color:#0f172a;font-size:14px;font-weight:700;text-align:right;border-bottom:1px solid #e2e8f0;">{e_username}</td>
-          </tr>
-          <tr>
-            <td style="padding:7px 0;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;">Application / Candidate ID</td>
-            <td style="padding:7px 0;color:#0f172a;font-size:14px;font-weight:700;font-family:monospace;text-align:right;border-bottom:1px solid #e2e8f0;">{e_cand_id}</td>
-          </tr>
-          <tr>
-            <td style="padding:7px 0;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;">Internship Role</td>
-            <td style="padding:7px 0;color:#0f172a;font-size:14px;font-weight:700;text-align:right;border-bottom:1px solid #e2e8f0;">{e_role}</td>
-          </tr>
-          <tr>
-            <td style="padding:7px 0;color:#64748b;font-size:13px;font-weight:600;border-bottom:1px solid #e2e8f0;">Internship Duration</td>
-            <td style="padding:7px 0;color:#0f172a;font-size:14px;font-weight:700;text-align:right;border-bottom:1px solid #e2e8f0;">{e_duration}</td>
-          </tr>
-          <tr>
-            <td style="padding:7px 0 0;color:#64748b;font-size:13px;font-weight:600;">Portal URL</td>
-            <td style="padding:7px 0 0;font-size:14px;font-weight:600;text-align:right;"><a href="{e_portal}" style="color:#2563eb;text-decoration:none;">{e_portal}</a></td>
+            <td align="center" style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 32px;text-align:center;font-size:12px;color:#64748b;line-height:1.6;">
+              <strong style="color:#0f172a;">Anti-Matrix Internship Team</strong><br>
+              <a href="mailto:{e_support}" style="color:#15803d;text-decoration:none;">{e_support}</a> &bull;
+              <a href="{e_website}" style="color:#475569;text-decoration:none;">{e_website}</a>
+            </td>
           </tr>
         </table>
-      </div>
-
-      <div style="text-align:center;margin:24px 0;">
-        <a href="{e_activation}" style="display:inline-block;background:#2563eb;color:#ffffff;font-weight:700;font-size:15px;padding:13px 28px;border-radius:8px;text-decoration:none;">
-          Activate Account &amp; Set Password
-        </a>
-        <div style="font-size:12px;color:#64748b;margin-top:10px;">This single-use activation link expires in {e_expiry}.</div>
-      </div>
-
-      <p style="font-size:12px;color:#64748b;line-height:1.5;word-break:break-all;margin:0 0 16px;">
-        Direct activation link:<br>
-        <a href="{e_activation}" style="color:#2563eb;">{e_activation}</a>
-      </p>
-
-      <p style="font-size:13px;color:#334155;margin:0;">
-        Need help? Contact Anti-Matrix Support at <a href="mailto:{e_support}" style="color:#2563eb;font-weight:600;">{e_support}</a>.
-      </p>
-    </div>
-
-    <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 32px;text-align:center;font-size:12px;color:#64748b;">
-      &copy; Anti-Matrix &bull; <a href="{e_website}" style="color:#64748b;text-decoration:none;">{e_website}</a> &bull; Support: {e_support}
-    </div>
-  </div>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>"""
 
@@ -597,6 +676,7 @@ class OnboardingEmailService:
         activation_url: str,
         user_id: Optional[str] = None,
         username: Optional[str] = None,
+        department: Optional[str] = None,
     ) -> Tuple[bool, str, Optional[str]]:
         """Build from saved onboarding template and send candidate activation email without logging secrets."""
         subject, text_body, html_body = cls.build_onboarding_email(
@@ -609,6 +689,7 @@ class OnboardingEmailService:
             user_id=user_id,
             activation_url=activation_url,
             username=username or recipient_email,
+            department=department,
         )
         return cls.send_via_provider(
             recipient_email=recipient_email,

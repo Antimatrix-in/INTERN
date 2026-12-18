@@ -1064,6 +1064,78 @@ def api_assessment_candidates():
     }), 200
 
 
+@admin_bp.route('/api/assessment-candidates/<candidate_id>/send-offer', methods=['POST'])
+@login_required
+def api_send_assessment_candidate_offer(candidate_id):
+    """
+    Invoke the Assessment Portal's offer generation, approval, and Brevo email delivery
+    workflow for an officially passed candidate whose offer is pending.
+    Strictly preserves existing employee accounts and rejects duplicate/recreation attempts.
+    """
+    from app.services.assessment_client import AssessmentSiteClient
+    from app.services.candidate_onboarding_service import CandidateOnboardingService
+
+    cid = str(candidate_id or '').strip().upper()
+    if not cid:
+        return jsonify({'success': False, 'error': 'Candidate ID is required.'}), 400
+
+    # Protect already-onboarded employees (even if historical offer status looks inconsistent)
+    existing_iss = CandidateAccountIssuance.query.filter(
+        db.func.upper(CandidateAccountIssuance.candidate_id) == cid
+    ).first()
+    existing_app = Application.query.filter(
+        db.func.upper(Application.application_no) == cid
+    ).first()
+    if (existing_iss and existing_iss.user_id) or (existing_app and existing_app.is_converted_to_employee):
+        return jsonify({
+            'success': False,
+            'error_code': 'ACCOUNT_ALREADY_EXISTS',
+            'error': 'An Internship Portal employee account already exists for this candidate. Existing employee records and offer history are preserved.',
+        }), 409
+
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({'success': False, 'error': 'Invalid JSON payload.'}), 400
+
+    confirm_approval = bool(payload.get('confirm_approval', False))
+    joining_date = (payload.get('joining_date') or '').strip() or None
+
+    res = AssessmentSiteClient.issue_offer_for_candidate(
+        cid,
+        confirm_approval=confirm_approval,
+        joining_date=joining_date,
+    )
+
+    enriched_candidate = None
+    if isinstance(res.get('candidate'), dict):
+        enriched_list = CandidateOnboardingService.enrich_candidates_with_portal_status([res['candidate']])
+        enriched_candidate = enriched_list[0] if enriched_list else res['candidate']
+
+    if res.get('success'):
+        if admin_user := current_user:
+            db.session.add(AuditLog(
+                actor_id=admin_user.id,
+                actor_role=admin_user.role,
+                action='TRIGGER_ASSESSMENT_SEND_OFFER',
+                target_entity='candidate_offer_letters',
+                target_id=cid[:48],
+                details_json=json.dumps({
+                    'candidate_id': cid,
+                    'offer_letter_number': res.get('offer_letter_number'),
+                    'already_issued': bool(res.get('already_issued')),
+                    'offer_status': res.get('offer_status'),
+                }),
+                ip_address=request.remote_addr,
+            ))
+            db.session.commit()
+
+    out = dict(res)
+    if enriched_candidate is not None:
+        out['candidate'] = enriched_candidate
+    status_code = int(res.get('status_code', 200 if res.get('success') else 400))
+    return jsonify(out), status_code
+
+
 @admin_bp.route('/api/assessment-candidates/<candidate_id>/issue-credentials', methods=['POST'])
 @login_required
 def api_issue_assessment_candidate_credentials(candidate_id):

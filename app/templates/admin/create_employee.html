@@ -467,6 +467,72 @@
     </div>
   </div>
 
+  <!-- ── SEND OFFER CONFIRMATION MODAL ──────────────────────────────────────── -->
+  <div id="sendOfferModalBackdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78); backdrop-filter: blur(4px); z-index: 9999; align-items: center; justify-content: center; padding: 1.5rem;">
+    <div style="background: #111827; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 16px; max-width: 520px; width: 100%; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85); overflow: hidden; padding: 1.85rem;">
+      <div style="display: flex; align-items: center; gap: 0.85rem; margin-bottom: 1.15rem;">
+        <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.35); display: flex; align-items: center; justify-content: center; color: #34D399; flex-shrink: 0;">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        </div>
+        <div>
+          <h2 style="font-size: 1.15rem; font-weight: 800; color: #F9FAFB; margin: 0;">Confirm Offer Letter Issuance</h2>
+          <div style="font-size: 0.78rem; color: #9CA3AF;">Invokes Assessment Portal offer template, approval &amp; email delivery</div>
+        </div>
+      </div>
+
+      <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; font-size: 0.86rem;">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Application ID:</span>
+          <strong id="offerModalCandidateId" class="mono" style="color: #60A5FA;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Candidate Name:</span>
+          <strong id="offerModalCandidateName" style="color: #F9FAFB;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Email Address:</span>
+          <strong id="offerModalCandidateEmail" style="color: #34D399;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Internship Domain:</span>
+          <strong id="offerModalDomain" style="color: #E5E7EB;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
+          <span style="color: #9CA3AF;">Internship Duration:</span>
+          <strong id="offerModalDuration" style="color: #A78BFA;">—</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between;">
+          <span style="color: #9CA3AF;">Current Offer Status:</span>
+          <strong id="offerModalStatus" style="color: #FBBF24;">—</strong>
+        </div>
+      </div>
+
+      <div style="margin-bottom: 1rem;">
+        <label for="offerModalJoiningDate" style="display: block; font-size: 0.76rem; font-weight: 700; color: #9CA3AF; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.35rem;">Proposed Joining Date</label>
+        <input type="date" id="offerModalJoiningDate" style="width: 100%; box-sizing: border-box; padding: 0.55rem 0.8rem; background: #1F2937; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #F9FAFB; font-size: 0.86rem;">
+      </div>
+
+      <label style="display: flex; align-items: flex-start; gap: 0.55rem; font-size: 0.8rem; color: #D1D5DB; margin-bottom: 1rem; cursor: pointer;">
+        <input type="checkbox" id="offerModalConfirmApproval" checked style="margin-top: 2px;">
+        <span>I authorize approving this offer letter and dispatching the official PDF via Brevo email to the candidate.</span>
+      </label>
+
+      <div id="sendOfferApprovalBox" style="display: none; padding: 0.75rem 0.9rem; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.35); border-radius: 8px; margin-bottom: 1rem; font-size: 0.8rem; color: #FCD34D;">
+        <div id="sendOfferApprovalMsg" style="margin-bottom: 0.4rem;">Approval required in Assessment Portal before sending.</div>
+        <a id="sendOfferApprovalLink" href="#" target="_blank" rel="noopener noreferrer" style="color: #60A5FA; font-weight: 700; text-decoration: underline;">
+          Open Approval Workflow in Assessment Portal →
+        </a>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button type="button" onclick="closeSendOfferModal()" class="btn btn-secondary" style="padding: 0.6rem 1.25rem;">Cancel</button>
+        <button type="button" id="confirmSendOfferBtn" onclick="executeSendOffer()" class="btn btn-primary" style="padding: 0.6rem 1.35rem; font-weight: 700;">
+          Confirm &amp; Send Offer
+        </button>
+      </div>
+    </div>
+  </div>
+
   {% endif %}
 </div>
 {% endblock %}
@@ -488,6 +554,7 @@
   let currentAssessmentPage = 1;
   let totalAssessmentPages = 1;
   let pendingIssueCandidate = null;
+  let pendingSendOfferCandidate = null;
   let cachedCandidates = [];
 
   function applyQuickFilter(statusFilterVal) {
@@ -676,33 +743,34 @@
 
     tbody.innerHTML = candidates.map((c, idx) => {
       let actionHtml = '';
-      if (!c.account_created) {
-        if (c.offer_issued) {
+      if (c.account_created) {
+        if (c.can_retry_email) {
           actionHtml = `
-            <button type="button" onclick="openIssueModal(${idx})" class="btn btn-primary btn-sm" style="font-size: 0.76rem; font-weight: 700; padding: 0.4rem 0.85rem;">
-              Issue Credentials
-            </button>
+            <div style="display: flex; justify-content: flex-end; gap: 0.4rem;">
+              <button type="button" onclick="retryCandidateEmail('${escapeHtml(c.candidate_id)}', this)" class="btn btn-secondary btn-sm" style="font-size: 0.75rem; color: #FBBF24; border-color: rgba(245,158,11,0.35);">
+                Retry Email
+              </button>
+              ${c.student_id ? `<a href="/admin/employees/${c.student_id}" class="btn btn-secondary btn-sm" style="font-size: 0.75rem;">View</a>` : ''}
+            </div>
           `;
         } else {
-          actionHtml = `
-            <button type="button" disabled title="Offer letter approval &amp; issuance required before issuing portal credentials" class="btn btn-secondary btn-sm" style="font-size: 0.74rem; opacity: 0.65; cursor: not-allowed;">
-              Offer Pending
-            </button>
-          `;
+          actionHtml = c.student_id
+            ? `<a href="/admin/employees/${c.student_id}" class="btn btn-secondary btn-sm" style="font-size: 0.75rem;">View Profile →</a>`
+            : `<span style="font-size: 0.76rem; color: var(--text-muted);">Account Active</span>`;
         }
-      } else if (c.can_retry_email) {
+      } else if (c.offer_issued) {
         actionHtml = `
-          <div style="display: flex; justify-content: flex-end; gap: 0.4rem;">
-            <button type="button" onclick="retryCandidateEmail('${escapeHtml(c.candidate_id)}', this)" class="btn btn-secondary btn-sm" style="font-size: 0.75rem; color: #FBBF24; border-color: rgba(245,158,11,0.35);">
-              Retry Email
-            </button>
-            ${c.student_id ? `<a href="/admin/employees/${c.student_id}" class="btn btn-secondary btn-sm" style="font-size: 0.75rem;">View</a>` : ''}
-          </div>
+          <button type="button" onclick="openIssueModal(${idx})" class="btn btn-primary btn-sm" style="font-size: 0.76rem; font-weight: 700; padding: 0.4rem 0.85rem;">
+            Issue Credentials
+          </button>
         `;
       } else {
-        actionHtml = c.student_id
-          ? `<a href="/admin/employees/${c.student_id}" class="btn btn-secondary btn-sm" style="font-size: 0.75rem;">View Profile →</a>`
-          : `<span style="font-size: 0.76rem; color: var(--text-muted);">Issued</span>`;
+        actionHtml = `
+          <button type="button" onclick="openSendOfferModal(${idx})" class="btn btn-secondary btn-sm" style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.76rem;font-weight:700;padding:0.4rem 0.85rem;color:#34D399;border-color:rgba(16,185,129,0.4);background:rgba(16,185,129,0.08);">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+            Send Offer
+          </button>
+        `;
       }
 
       const scoreText = (c.assessment_score !== null && c.assessment_score !== undefined)
@@ -772,6 +840,103 @@
   function closeIssueModal() {
     document.getElementById('issueConfirmModalBackdrop').style.display = 'none';
     pendingIssueCandidate = null;
+  }
+
+  function openSendOfferModal(index) {
+    const cand = cachedCandidates[index];
+    if (!cand) return;
+    pendingSendOfferCandidate = cand;
+
+    document.getElementById('offerModalCandidateId').textContent = cand.application_id || cand.candidate_id;
+    document.getElementById('offerModalCandidateName').textContent = cand.candidate_name || '—';
+    document.getElementById('offerModalCandidateEmail').textContent = cand.email || 'Not Provided';
+    document.getElementById('offerModalDomain').textContent =
+      (cand.canonical_domain_display && cand.canonical_domain_display !== 'Review Required')
+        ? `${cand.canonical_domain_display}`
+        : (cand.department || cand.internship_domain || 'Review Required');
+    document.getElementById('offerModalDuration').textContent = cand.duration || '1 Month';
+    document.getElementById('offerModalStatus').textContent = cand.offer_status_display || cand.offer_status || 'Offer Pending';
+
+    const joinInp = document.getElementById('offerModalJoiningDate');
+    if (joinInp) {
+      const d = new Date();
+      d.setDate(d.getDate() + 14);
+      joinInp.value = d.toISOString().split('T')[0];
+    }
+
+    const chk = document.getElementById('offerModalConfirmApproval');
+    if (chk) chk.checked = true;
+
+    const appBox = document.getElementById('sendOfferApprovalBox');
+    if (appBox) appBox.style.display = 'none';
+
+    const btn = document.getElementById('confirmSendOfferBtn');
+    btn.disabled = false;
+    btn.textContent = 'Confirm & Send Offer';
+    document.getElementById('sendOfferModalBackdrop').style.display = 'flex';
+  }
+
+  function closeSendOfferModal() {
+    document.getElementById('sendOfferModalBackdrop').style.display = 'none';
+    pendingSendOfferCandidate = null;
+  }
+
+  async function executeSendOffer() {
+    if (!pendingSendOfferCandidate) return;
+    const cand = pendingSendOfferCandidate;
+    const btn = document.getElementById('confirmSendOfferBtn');
+    const confirmApproval = Boolean(document.getElementById('offerModalConfirmApproval')?.checked);
+    const joiningDate = (document.getElementById('offerModalJoiningDate')?.value || '').trim();
+    const appBox = document.getElementById('sendOfferApprovalBox');
+    if (appBox) appBox.style.display = 'none';
+
+    btn.disabled = true;
+    btn.textContent = 'Sending Offer...';
+
+    try {
+      const res = await fetch(`/admin/api/assessment-candidates/${encodeURIComponent(cand.candidate_id)}/send-offer`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken(),
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({
+          confirm_approval: confirmApproval,
+          joining_date: joiningDate || null,
+        })
+      });
+      const data = await res.json();
+
+      if (res.status === 409 && data.approval_required) {
+        if (appBox) {
+          document.getElementById('sendOfferApprovalMsg').textContent = data.error || 'Offer approval is required in Assessment Portal.';
+          const link = document.getElementById('sendOfferApprovalLink');
+          if (data.approval_url) {
+            link.href = data.approval_url;
+            link.style.display = 'inline-block';
+          } else {
+            link.style.display = 'none';
+          }
+          appBox.style.display = 'block';
+        }
+        btn.disabled = false;
+        btn.textContent = 'Confirm & Send Offer';
+        await loadAssessmentCandidates(currentAssessmentPage);
+        return;
+      }
+
+      closeSendOfferModal();
+      if (res.ok && data.success) {
+        showActionBanner(true, data.message || 'Offer letter issued and dispatched successfully.');
+      } else {
+        showActionBanner(false, data.error || 'Failed to issue offer letter.');
+      }
+      await loadAssessmentCandidates(currentAssessmentPage);
+    } catch (e) {
+      closeSendOfferModal();
+      showActionBanner(false, 'Network error communicating with offer service.');
+    }
   }
 
   function showActionBanner(isSuccess, msg) {

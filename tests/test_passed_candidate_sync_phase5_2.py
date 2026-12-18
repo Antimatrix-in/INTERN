@@ -281,6 +281,187 @@ class PassedCandidateSyncPhase52TestCase(unittest.TestCase):
             'Internship Domain',
             'Offer Pending',
             'Email Failed',
+            'Send Offer',
+            'Confirm Offer Letter Issuance',
             'Last Sync',
         ):
             self.assertIn(expected, html)
+
+    def test_04_send_offer_button_modal_workflow_and_existing_employee_protection(self):
+        """
+        Send Offer invokes Assessment Portal POST /issue-offer with HMAC signing, updates row so
+        Issue Credentials becomes available, handles 409 approval gate and 502 email failure cleanly,
+        and never touches existing onboarded employees.
+        """
+        self._login_admin()
+
+        # Existing onboarded employee must not be recreated or re-emailed
+        with self.app.app_context():
+            db.session.add(CandidateAccountIssuance(
+                candidate_id='AM-APP-000601',
+                application_id='AM-APP-000601',
+                candidate_name='PRAVEEN',
+                candidate_email='praveensekar@example.com',
+                user_id=1,
+                employee_id='AM-INT-0003',
+                login_user_id='AIM20260001',
+                issuance_status='CREDENTIALS_SENT',
+                email_delivery_status='ACCEPTED',
+                account_creation_status='CREATED',
+            ))
+            db.session.commit()
+
+        with patch('app.services.assessment_client.requests.post') as mock_post:
+            r_existing = self.client.post(
+                '/admin/api/assessment-candidates/AM-APP-000601/send-offer',
+                json={'confirm_approval': True},
+            )
+            self.assertEqual(r_existing.status_code, 409)
+            self.assertEqual(r_existing.get_json()['error_code'], 'ACCOUNT_ALREADY_EXISTS')
+            mock_post.assert_not_called()
+
+        # 409 APPROVAL_REQUIRED handling
+        approval_req_body = {
+            'success': False,
+            'error_code': 'APPROVAL_REQUIRED',
+            'approval_required': True,
+            'approval_url': 'https://assesment.antimatrix.co.in/admin/offer-letters/7/review',
+            'error': 'Offer letter is Pending Approval.',
+        }
+        with patch('app.services.assessment_client.requests.post', return_value=self._mock_resp(409, approval_req_body)):
+            r_req = self.client.post(
+                '/admin/api/assessment-candidates/AM-APP-000625/send-offer',
+                json={'confirm_approval': False},
+            )
+            self.assertEqual(r_req.status_code, 409)
+            self.assertTrue(r_req.get_json()['approval_required'])
+            self.assertIn('/review', r_req.get_json()['approval_url'])
+
+        # 502 EMAIL_FAILED handling
+        fail_body = {
+            'success': False,
+            'error_code': 'EMAIL_FAILED',
+            'offer_status': 'EMAIL_FAILED',
+            'email_status': 'FAILED',
+            'error': 'Email delivery failed: Brevo 500',
+            'candidate': {
+                'candidate_id': 'AM-APP-000625',
+                'application_id': 'AM-APP-000625',
+                'full_name': 'N BAHULI NAIDU',
+                'email': 'n.naidu.ug24@nsut.ac.in',
+                'internship_domain': 'ARTIFICIAL INTELLIGENCE & MACHINE LEARNING',
+                'internship_duration': '3 Months',
+                'assessment_score': 95.0,
+                'passed': True,
+                'offer_issued': False,
+                'offer_status': 'EMAIL_FAILED',
+                'email_status': 'FAILED',
+            },
+        }
+        with patch('app.services.assessment_client.requests.post', return_value=self._mock_resp(502, fail_body)):
+            r_fail = self.client.post(
+                '/admin/api/assessment-candidates/AM-APP-000625/send-offer',
+                json={'confirm_approval': True},
+            )
+            self.assertEqual(r_fail.status_code, 502)
+            self.assertFalse(r_fail.get_json()['candidate']['offer_issued'])
+            self.assertFalse(r_fail.get_json()['candidate']['can_issue'])
+
+        # 200 OK -> refreshes candidate so Issue Credentials is now unlocked
+        ok_body = {
+            'success': True,
+            'offer_issued': True,
+            'offer_letter_number': 'AM-OFFER-2026-000015',
+            'offer_status': 'EMAIL_SENT',
+            'email_status': 'ACCEPTED',
+            'message': 'Offer letter AM-OFFER-2026-000015 generated, approved, and sent.',
+            'candidate': {
+                'candidate_id': 'AM-APP-000625',
+                'application_id': 'AM-APP-000625',
+                'full_name': 'N BAHULI NAIDU',
+                'email': 'n.naidu.ug24@nsut.ac.in',
+                'internship_domain': 'ARTIFICIAL INTELLIGENCE & MACHINE LEARNING',
+                'internship_role': 'AI/ML Intern',
+                'internship_duration': '3 Months',
+                'assessment_score': 95.0,
+                'passed': True,
+                'offer_issued': True,
+                'offer_status': 'EMAIL_SENT',
+                'email_status': 'ACCEPTED',
+                'offer_letter_number': 'AM-OFFER-2026-000015',
+            },
+        }
+        with patch('app.services.assessment_client.requests.post', return_value=self._mock_resp(200, ok_body)) as mock_post:
+            r_ok = self.client.post(
+                '/admin/api/assessment-candidates/AM-APP-000625/send-offer',
+                json={'confirm_approval': True, 'joining_date': '2026-12-28'},
+            )
+            self.assertEqual(r_ok.status_code, 200)
+            body_ok = r_ok.get_json()
+            self.assertTrue(body_ok['success'])
+            self.assertTrue(body_ok['candidate']['offer_issued'])
+            self.assertTrue(body_ok['candidate']['can_issue'])
+            self.assertFalse(body_ok['candidate']['offer_pending_lock'])
+            called_headers = mock_post.call_args.kwargs['headers']
+            self.assertIn('X-Sync-Timestamp', called_headers)
+            self.assertIn('X-Sync-Signature', called_headers)
+
+    def test_05_official_onboarding_email_logo_table_and_normalization(self):
+        """
+        Verify official logo header on white background, no hyphenated plain-text details,
+        aligned two-column presentation table, normalized 1 Month / 3 Months duration,
+        authoritative role resolution, CTA button, footer, and Template preview route.
+        """
+        from app.services.onboarding_email_service import OnboardingEmailService
+
+        with self.app.app_context():
+            subj, txt, html_body = OnboardingEmailService.build_onboarding_email(
+                candidate_name='N Bahuli Naidu',
+                offered_role='Internship',
+                department='ARTIFICIAL INTELLIGENCE & MACHINE LEARNING',
+                internship_duration='3_months',
+                candidate_id='AM-APP-000625',
+                employee_id='AM-INT-0009',
+                user_id='AIM20260007',
+                username='n.naidu.ug24@nsut.ac.in',
+                activation_url='https://intern.antimatrix.co.in/activate/sample-token-xyz',
+            )
+            self.assertIn('Welcome to Anti-Matrix', subj)
+            self.assertIn('https://intern.antimatrix.co.in/static/img/official_logo.png', html_body)
+            self.assertIn('alt="Anti-Matrix Official Logo"', html_body)
+            self.assertIn('background-color:#ffffff', html_body)
+            self.assertIn('INTERNSHIP PORTAL ONBOARDING', html_body)
+            self.assertIn('Activate My Account', html_body)
+            self.assertIn('48 hours', html_body)
+            self.assertIn('Anti-Matrix Internship Team', html_body)
+            self.assertIn('info@antimatrix.co.in', html_body)
+            self.assertIn('https://antimatrix.co.in', html_body)
+            self.assertIn('3 Months', html_body)
+            self.assertIn('AI &amp; ML Intern', html_body)
+            self.assertIn('width="42%"', html_body)
+            self.assertIn('width="58%"', html_body)
+            # Hyphen-prefixed list must NOT appear
+            self.assertNotIn('- Candidate Name:', html_body)
+            self.assertNotIn('- Candidate Name:', txt)
+            self.assertNotIn('- Login User ID:', txt)
+
+            _, _, html_1m = OnboardingEmailService.build_onboarding_email(
+                candidate_name='PRAVEEN',
+                offered_role='Internship',
+                department='DATA ANALYTICS',
+                internship_duration='1_month',
+                candidate_id='AM-APP-000601',
+                employee_id='AM-INT-0003',
+                user_id='AIM20260001',
+                activation_url='https://intern.antimatrix.co.in/activate/tok1m',
+            )
+            self.assertIn('1 Month', html_1m)
+            self.assertIn('Data Analytics Intern', html_1m)
+
+        # Admin Templates page preview renders updated official design cleanly
+        self._login_admin()
+        t_resp = self.client.get('/admin/templates')
+        self.assertEqual(t_resp.status_code, 200)
+        t_html = t_resp.data.decode('utf-8')
+        self.assertIn('official_logo.png', t_html)
+        self.assertIn('Activate My Account', t_html)
