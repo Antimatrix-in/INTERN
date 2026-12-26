@@ -199,14 +199,15 @@ class Config:
     CASHFREE_API_VERSION = os.environ.get('CASHFREE_API_VERSION', '2023-08-01').strip()
     CASHFREE_WEBHOOK_SECRET = os.environ.get('CASHFREE_WEBHOOK_SECRET', '').strip()
 
-    # Post-Internship Completion Fee Configuration (default ₹1 for testing)
-    COMPLETION_FEE_1_MONTH = float(os.environ.get('COMPLETION_FEE_1_MONTH', '1.0'))
-    COMPLETION_FEE_3_MONTH = float(os.environ.get('COMPLETION_FEE_3_MONTH', '1.0'))
+    # Post-Internship Completion Fee Configuration (Base Fee + 18% GST)
+    COMPLETION_FEE_1_MONTH = float(os.environ.get('COMPLETION_FEE_1_MONTH', '199.00'))
+    COMPLETION_FEE_3_MONTH = float(os.environ.get('COMPLETION_FEE_3_MONTH', '499.00'))
+    COMPLETION_GST_PERCENT = float(os.environ.get('COMPLETION_GST_PERCENT', '18.00'))
 
     # Two-Application Payment Architecture: Anti-Matrix External Payment Handoff
     USE_EXTERNAL_PAYMENT_HANDOFF = os.environ.get('USE_EXTERNAL_PAYMENT_HANDOFF', 'true').strip().lower() in ('1', 'true', 'yes', 'on')
     INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT = os.environ.get('INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT', 'false').strip().lower() in ('1', 'true', 'yes', 'on')
-    RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT = os.environ.get('RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT', 'true').strip().lower() in ('1', 'true', 'yes', 'on')
+    RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT = os.environ.get('RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT', 'false').strip().lower() in ('1', 'true', 'yes', 'on')
     TEST_PAYMENT_ALLOWED_EMAILS = [
         e.strip().lower() for e in os.environ.get('TEST_PAYMENT_ALLOWED_EMAILS', 'test.completion@antimatrix.co.in').split(',') if e.strip()
     ]

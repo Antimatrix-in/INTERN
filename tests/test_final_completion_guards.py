@@ -261,3 +261,155 @@ class FinalCompletionGuardsAndReconciliationTestCase(unittest.TestCase):
         )
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(self.client.get('/documents/download/certificate').status_code, 200)
+
+    def test_production_gst_pricing_1m_and_3m_and_historical_1rs_preserved(self):
+        from app.services.pricing_service import calculate_completion_fee_breakdown
+        self.app.config.update({
+            'COMPLETION_FEE_1_MONTH': 199.00,
+            'COMPLETION_FEE_3_MONTH': 499.00,
+            'COMPLETION_GST_PERCENT': 18.00,
+            'RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT': False,
+            'INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT': True,
+        })
+
+        # Exact paise & GST arithmetic
+        b1 = calculate_completion_fee_breakdown(1)
+        b3 = calculate_completion_fee_breakdown(3)
+        self.assertEqual(b1['base_amount'], 199.00)
+        self.assertEqual(b1['gst_amount'], 35.82)
+        self.assertEqual(b1['total_amount'], 234.82)
+        self.assertEqual(b1['amount_paise'], 23482)
+        self.assertEqual(b3['base_amount'], 499.00)
+        self.assertEqual(b3['gst_amount'], 89.82)
+        self.assertEqual(b3['total_amount'], 588.82)
+        self.assertEqual(b3['amount_paise'], 58882)
+
+        # Genuine 1-Month student AM-INT-2026-001 (Aarav)
+        intern_1m_id = self._complete_all_milestones('AM-INT-2026-001', with_final_sub_status='APPROVED')
+        # Genuine 3-Month student AM-INT-2026-002 (Sneha)
+        intern_3m_id = self._complete_all_milestones('AM-INT-2026-002', with_final_sub_status='APPROVED')
+        with self.app.app_context():
+            for iid in (intern_1m_id, intern_3m_id):
+                i = db.session.get(Internship, iid)
+                i.admin_approval_status = 'APPROVED'
+                i.status = 'COMPLETED'
+            db.session.commit()
+
+        # Verify 1-Month dashboard, documents, handoff, tampered-amount rejection, payment & repeated download
+        self._login('AM-INT-2026-001')
+        dash1 = self.client.get('/dashboard')
+        self.assertEqual(dash1.status_code, 200)
+        self.assertIn(b'199.00', dash1.data)
+        self.assertIn(b'35.82', dash1.data)
+        self.assertIn(b'234.82', dash1.data)
+
+        docs1 = self.client.get('/documents')
+        self.assertIn(b'234.82', docs1.data)
+        self.assertEqual(self.client.get('/documents/download/certificate').status_code, 403)
+
+        claim1 = self.client.get('/payment/claim-certificate', headers={'X-Requested-With': 'XMLHttpRequest'}).get_json()
+        self.assertTrue(claim1['success'])
+        self.assertEqual(claim1['base_amount'], 199.00)
+        self.assertEqual(claim1['gst_amount'], 35.82)
+        self.assertEqual(claim1['amount'], 234.82)
+
+        with self.app.app_context():
+            s1_id = Student.query.filter_by(student_uid='AM-INT-2026-001').first().id
+
+        ts = str(int(time.time()))
+        # Temporary Rs 1 or untaxed Rs 199 rejected cleanly
+        for bad_amt in (1.0, 199.0):
+            bad_body = json.dumps({
+                'handoff_token': claim1['handoff_token'],
+                'reference_id': claim1['reference_id'],
+                'student_id': s1_id,
+                'internship_id': intern_1m_id,
+                'cashfree_order_id': 'AM_INT_BAD_AMT',
+                'cf_payment_id': 'cf_bad_1',
+                'amount': bad_amt,
+                'currency': 'INR',
+                'payment_status': 'SUCCESS',
+                'gateway_env': 'production',
+            })
+            bad_res = self.client.post(
+                '/api/external-payment/confirm',
+                data=bad_body,
+                headers={'Content-Type': 'application/json', 'X-Signature': self._sign(ts, bad_body), 'X-Timestamp': ts}
+            )
+            self.assertEqual(bad_res.status_code, 400)
+
+        # Valid Rs 234.82 payment unlocks certificate twice (repeated download without recharge)
+        good1_body = json.dumps({
+            'handoff_token': claim1['handoff_token'],
+            'reference_id': claim1['reference_id'],
+            'student_id': s1_id,
+            'internship_id': intern_1m_id,
+            'duration_months': 1,
+            'base_amount': 199.00,
+            'gst_rate': 18.00,
+            'gst_amount': 35.82,
+            'cashfree_order_id': 'AM_INT_PROD_1M_23482',
+            'cf_payment_id': 'cf_prod_1m_1',
+            'amount': 234.82,
+            'currency': 'INR',
+            'payment_status': 'SUCCESS',
+            'gateway_env': 'production',
+        })
+        res1 = self.client.post(
+            '/api/external-payment/confirm',
+            data=good1_body,
+            headers={'Content-Type': 'application/json', 'X-Signature': self._sign(ts, good1_body), 'X-Timestamp': ts}
+        )
+        self.assertEqual(res1.status_code, 200)
+        self.assertEqual(self.client.get('/documents/download/certificate').status_code, 200)
+        self.assertEqual(self.client.get('/documents/download/certificate').status_code, 200)
+        self.assertEqual(self.client.get('/documents/download/experience_letter').status_code, 404)
+
+        with self.app.app_context():
+            p1 = Payment.query.filter_by(cashfree_order_id='AM_INT_PROD_1M_23482').first()
+            self.assertIsNotNone(p1)
+            self.assertEqual(p1.base_amount, 199.00)
+            self.assertEqual(p1.gst_rate, 18.00)
+            self.assertEqual(p1.gst_amount, 35.82)
+            self.assertEqual(p1.amount, 234.82)
+            self.assertEqual(p1.gateway_env, 'production')
+
+        # Verify 3-Month genuine student Sneha pays Rs 588.82 ONCE for both documents
+        self.client.get('/logout')
+        self._login('AM-INT-2026-002')
+        dash3 = self.client.get('/dashboard')
+        self.assertIn(b'499.00', dash3.data)
+        self.assertIn(b'89.82', dash3.data)
+        self.assertIn(b'588.82', dash3.data)
+
+        claim3 = self.client.get('/payment/claim-certificate', headers={'X-Requested-With': 'XMLHttpRequest'}).get_json()
+        self.assertEqual(claim3['base_amount'], 499.00)
+        self.assertEqual(claim3['gst_amount'], 89.82)
+        self.assertEqual(claim3['amount'], 588.82)
+
+        with self.app.app_context():
+            s3_id = Student.query.filter_by(student_uid='AM-INT-2026-002').first().id
+        good3_body = json.dumps({
+            'handoff_token': claim3['handoff_token'],
+            'reference_id': claim3['reference_id'],
+            'student_id': s3_id,
+            'internship_id': intern_3m_id,
+            'duration_months': 3,
+            'base_amount': 499.00,
+            'gst_rate': 18.00,
+            'gst_amount': 89.82,
+            'cashfree_order_id': 'AM_INT_PROD_3M_58882',
+            'cf_payment_id': 'cf_prod_3m_1',
+            'amount': 588.82,
+            'currency': 'INR',
+            'payment_status': 'SUCCESS',
+            'gateway_env': 'production',
+        })
+        res3 = self.client.post(
+            '/api/external-payment/confirm',
+            data=good3_body,
+            headers={'Content-Type': 'application/json', 'X-Signature': self._sign(ts, good3_body), 'X-Timestamp': ts}
+        )
+        self.assertEqual(res3.status_code, 200)
+        self.assertEqual(self.client.get('/documents/download/certificate').status_code, 200)
+        self.assertEqual(self.client.get('/documents/download/experience_letter').status_code, 200)

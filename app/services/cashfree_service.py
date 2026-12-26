@@ -61,12 +61,11 @@ class CashfreeService:
 
     @classmethod
     def get_completion_fee(cls, internship):
-        """Authoritatively calculate server-side completion fee based on internship plan."""
-        if not internship or not internship.plan:
-            return float(current_app.config.get('COMPLETION_FEE_1_MONTH', 1.0))
-        if internship.plan.duration_months == 3:
-            return float(current_app.config.get('COMPLETION_FEE_3_MONTH', 1.0))
-        return float(current_app.config.get('COMPLETION_FEE_1_MONTH', 1.0))
+        """Authoritatively calculate server-side total completion fee (base + GST) based on internship plan."""
+        if not internship:
+            from app.services.pricing_service import calculate_completion_fee_breakdown
+            return float(calculate_completion_fee_breakdown(duration_months=1)['total_amount'])
+        return float(internship.completion_fee)
 
     @classmethod
     def create_order(cls, student, internship, return_url=None):

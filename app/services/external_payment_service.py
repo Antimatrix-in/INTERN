@@ -66,8 +66,9 @@ class ExternalPaymentService:
         except Exception as e:
             logger.warning(f"Notice during cancelling old handoffs: {e}")
 
-        # Derive fee strictly from server configuration
-        fee_amount = float(internship.completion_fee)
+        # Derive pricing strictly from server configuration (Base Fee + GST)
+        breakdown = internship.completion_fee_breakdown
+        fee_amount = float(breakdown['total_amount'])
         expiry_minutes = int(current_app.config.get('EXTERNAL_HANDOFF_EXPIRY_MINUTES', 10))
         now = datetime.utcnow()
         expires_at = now + timedelta(minutes=expiry_minutes)
@@ -84,6 +85,10 @@ class ExternalPaymentService:
             reference_id=ref_id,
             student_id=student.id,
             internship_id=internship.id,
+            duration_months=breakdown['duration_months'],
+            base_amount=breakdown['base_amount'],
+            gst_rate=breakdown['gst_rate'],
+            gst_amount=breakdown['gst_amount'],
             amount=fee_amount,
             currency='INR',
             purpose=purpose,
@@ -106,6 +111,10 @@ class ExternalPaymentService:
             'handoff_token': token,
             'reference_id': ref_id,
             'redirect_url': redirect_url,
+            'duration_months': breakdown['duration_months'],
+            'base_amount': breakdown['base_amount'],
+            'gst_rate': breakdown['gst_rate'],
+            'gst_amount': breakdown['gst_amount'],
             'amount': fee_amount,
             'currency': 'INR',
             'expires_at': expires_at.isoformat(),
@@ -239,6 +248,10 @@ class ExternalPaymentService:
             payment_rec = Payment(
                 student_id=handoff.student_id,
                 internship_id=handoff.internship_id,
+                duration_months=handoff.duration_months,
+                base_amount=handoff.base_amount,
+                gst_rate=handoff.gst_rate,
+                gst_amount=handoff.gst_amount,
                 order_id=cashfree_order_id,
                 cashfree_order_id=cashfree_order_id,
                 cashfree_payment_session_id=data.get('payment_session_id'),
@@ -425,6 +438,10 @@ class ExternalPaymentService:
                 payment_rec = Payment(
                     student_id=handoff.student_id,
                     internship_id=handoff.internship_id,
+                    duration_months=data.get('duration_months') or handoff.duration_months,
+                    base_amount=data.get('base_amount') if data.get('base_amount') is not None else handoff.base_amount,
+                    gst_rate=data.get('gst_rate') if data.get('gst_rate') is not None else handoff.gst_rate,
+                    gst_amount=data.get('gst_amount') if data.get('gst_amount') is not None else handoff.gst_amount,
                     order_id=cashfree_order_id,
                     cashfree_order_id=cashfree_order_id,
                     transaction_id=str(cf_payment_id),
@@ -446,6 +463,11 @@ class ExternalPaymentService:
             else:
                 payment_rec.internship_id = handoff.internship_id
                 payment_rec.student_id = handoff.student_id
+                payment_rec.duration_months = data.get('duration_months') or handoff.duration_months
+                payment_rec.base_amount = data.get('base_amount') if data.get('base_amount') is not None else handoff.base_amount
+                payment_rec.gst_rate = data.get('gst_rate') if data.get('gst_rate') is not None else handoff.gst_rate
+                payment_rec.gst_amount = data.get('gst_amount') if data.get('gst_amount') is not None else handoff.gst_amount
+                payment_rec.amount = float(handoff.amount)
                 payment_rec.status = 'SUCCESSFUL'
                 payment_rec.payment_status = 'paid'
                 payment_rec.gateway_env = gateway_env

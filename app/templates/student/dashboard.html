@@ -60,7 +60,8 @@
           🎉 Payment Verified — Official Credentials Unlocked!
         </h2>
         <p style="font-size: 0.885rem; color: var(--text-muted); margin: 0 0 0.5rem; line-height: 1.5;">
-          Your completion fee payment of ₹{{ "%.0f"|format(fee) }} has been independently verified. Your tamper-proof, QR-verifiable certificate and credentials are ready for download.
+          {% set paid_amt = latest_payment.amount if (latest_payment and latest_payment.amount is not none) else fee %}
+          Your completion fee payment of ₹{{ "%.2f"|format(paid_amt) }} has been independently verified. Your tamper-proof, QR-verifiable certificate and credentials are ready for download.
         </p>
         <div class="mono" style="font-size: 0.8rem; color: var(--text-body); background: rgba(0,0,0,0.2); padding: 0.35rem 0.75rem; border-radius: 4px; display: inline-block;">
           Transaction Ref: <strong>{{ latest_payment.cf_payment_id or latest_payment.transaction_id or 'CF-VERIFIED' }}</strong> • Order: {{ latest_payment.cashfree_order_id if latest_payment else '' }}
@@ -95,12 +96,12 @@
             Internship Completed — Payment Retry Required
           </h2>
           <p style="font-size: 0.875rem; color: var(--text-muted); margin: 0; line-height: 1.5;">
-            Your previous payment attempt was cancelled or unsuccessful. Completion fee: <strong>₹{{ "%.0f"|format(fee) }}</strong>. Please retry to unlock your verified certificates.
+            Your previous payment attempt was cancelled or unsuccessful. Total Payable: <strong>₹{{ "%.2f"|format(fee) }}</strong>{% if fee_breakdown %} (Base Fee: ₹{{ "%.2f"|format(fee_breakdown.base_amount) }} + GST {{ "%.0f"|format(fee_breakdown.gst_rate) }}%: ₹{{ "%.2f"|format(fee_breakdown.gst_amount) }}){% endif %}. Please retry to unlock your verified credentials.
           </p>
         </div>
         <div>
           <a href="{{ url_for('student.claim_certificate') }}" class="btn btn-primary" style="font-weight: 700; padding: 0.6rem 1.5rem; font-size: 0.885rem; background: #EF4444; border-color: #EF4444;">
-            Retry Payment / Claim Certificate (₹{{ "%.0f"|format(fee) }}) →
+            Retry Payment / Claim Certificate (₹{{ "%.2f"|format(fee) }}) →
           </a>
         </div>
       </div>
@@ -116,15 +117,22 @@
             Congratulations! Your Internship is Approved
           </h2>
           <p style="font-size: 0.875rem; color: var(--text-muted); margin: 0; line-height: 1.5;">
-            All project milestones have been reviewed and approved. Pay the one-time completion credential fee of <strong>₹{{ "%.0f"|format(fee) }}</strong> to unlock your verified certificates.
+            All project milestones have been reviewed and approved. Unlock your <strong>{{ fee_breakdown.document_scope_label if fee_breakdown else 'Internship Completion Certificate' }}</strong> with a one-time completion fee of <strong>₹{{ "%.2f"|format(fee) }}</strong>.
           </p>
-          <div style="margin-top: 0.5rem; font-size: 0.825rem; color: #F59E0B; font-weight: 600;">
-            Status: Payment Pending • Fee: ₹{{ "%.0f"|format(fee) }}
+          {% if fee_breakdown %}
+          <div style="margin-top: 0.45rem; font-size: 0.82rem; color: var(--text-muted);">
+            Base Fee: <strong style="color: var(--text-main);">₹{{ "%.2f"|format(fee_breakdown.base_amount) }}</strong> •
+            GST ({{ "%.0f"|format(fee_breakdown.gst_rate) }}%): <strong style="color: var(--text-main);">₹{{ "%.2f"|format(fee_breakdown.gst_amount) }}</strong> •
+            Total Payable: <strong style="color: #10B981;">₹{{ "%.2f"|format(fee_breakdown.total_amount) }}</strong>
+          </div>
+          {% endif %}
+          <div style="margin-top: 0.4rem; font-size: 0.825rem; color: #F59E0B; font-weight: 600;">
+            Status: Payment Pending • Total Payable: ₹{{ "%.2f"|format(fee) }}
           </div>
         </div>
         <div>
           <a href="{{ url_for('student.claim_certificate') }}" class="btn btn-primary" style="font-weight: 700; padding: 0.65rem 1.75rem; font-size: 0.925rem; display: inline-flex; align-items: center; gap: 0.5rem; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);">
-            Claim Certificate (Pay Now ₹{{ "%.0f"|format(fee) }}) →
+            Claim Certificate (Pay Now ₹{{ "%.2f"|format(fee) }}) →
           </a>
         </div>
       </div>

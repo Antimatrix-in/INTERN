@@ -142,12 +142,18 @@
       {% if internship and internship.latest_payment_record %}
         {% set p = internship.latest_payment_record %}
         <div style="font-size: 0.72rem; color: var(--text-muted); display: flex; flex-direction: column; gap: 0.15rem;">
-          <div>Order: <span class="mono">{{ p.gateway_order_id or p.order_id }}</span></div>
-          {% if p.gateway_payment_id %}
-            <div>Txn ID: <span class="mono">{{ p.gateway_payment_id }}</span></div>
+          <div>Order: <span class="mono">{{ p.cashfree_order_id or p.order_id }}</span></div>
+          {% if p.cf_payment_id or p.transaction_id %}
+            <div>Txn ID: <span class="mono">{{ p.cf_payment_id or p.transaction_id }}</span></div>
           {% endif %}
-          {% if p.payment_date %}
-            <div>Paid on: {{ p.payment_date.strftime('%d %b %Y, %H:%M') }}</div>
+          {% if p.base_amount is not none and p.gst_amount is not none %}
+            <div>Breakdown: Base ₹{{ "%.2f"|format(p.base_amount) }} + GST ({{ "%.0f"|format(p.gst_rate or 18) }}%) ₹{{ "%.2f"|format(p.gst_amount) }} = ₹{{ "%.2f"|format(p.amount) }}</div>
+          {% endif %}
+          {% if p.gateway_env %}
+            <div>Env: <span class="mono">{{ p.gateway_env }}</span></div>
+          {% endif %}
+          {% if p.paid_at or p.created_at %}
+            <div>Paid on: {{ (p.paid_at or p.created_at).strftime('%d %b %Y, %H:%M') }}</div>
           {% endif %}
         </div>
       {% endif %}

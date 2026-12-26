@@ -98,8 +98,17 @@ def require_admin():
 @admin_bp.route('/dashboard')
 @login_required
 def dashboard():
-    total_employees = Student.query.count()
-    active_interns = Internship.query.filter_by(status='ACTIVE').count()
+    qa_emails = {'test.completion@antimatrix.co.in'}
+    qa_uids = {'AM-TEST-0001'}
+    total_employees = Student.query.join(User, Student.user_id == User.id).filter(
+        ~Student.student_uid.in_(qa_uids),
+        ~User.email.in_(qa_emails),
+    ).count()
+    active_interns = Internship.query.join(Student, Internship.student_id == Student.id).join(User, Student.user_id == User.id).filter(
+        Internship.status == 'ACTIVE',
+        ~Student.student_uid.in_(qa_uids),
+        ~User.email.in_(qa_emails),
+    ).count()
     total_projects = Project.query.count()
     assigned_projects = ProjectAssignment.query.count()
     pending_submissions = WeeklySubmission.query.filter_by(status='SUBMITTED').count()
@@ -473,7 +482,9 @@ def employees_list():
     page = min(page, total_pages)
     paginated_students = filtered_students[(page - 1) * per_page: page * per_page]
 
-    # Global authoritative summary metrics across non-admin/mentor employees
+    # Global authoritative summary metrics across non-admin/mentor, non-QA employees
+    qa_emails = {'test.completion@antimatrix.co.in'}
+    qa_uids = {'AM-TEST-0001'}
     all_emp_rows = db.session.query(
         Student, Internship, InternshipPlan
     ).join(User, Student.user_id == User.id)\
@@ -482,6 +493,8 @@ def employees_list():
      .filter(
          User.is_active == True,
          User.role.notin_(non_employee_roles),
+         ~Student.student_uid.in_(qa_uids),
+         ~User.email.in_(qa_emails),
          Internship.status.in_(['ACTIVE', 'COMPLETED', 'ON_HOLD'])
      ).all()
 

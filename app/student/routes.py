@@ -218,7 +218,8 @@ def dashboard():
 
     is_eligible = internship.is_eligible_for_payment if internship else False
     is_paid = internship.is_payment_verified if internship else False
-    fee = internship.completion_fee if internship else 1.0
+    fee_breakdown = internship.completion_fee_breakdown if internship else None
+    fee = fee_breakdown['total_amount'] if fee_breakdown else 234.82
     payment_status = internship.payment_status_state if internship else 'NOT_ELIGIBLE'
     latest_payment = internship.latest_payment_record if internship else None
 
@@ -236,6 +237,7 @@ def dashboard():
         is_eligible=is_eligible,
         is_paid=is_paid,
         fee=fee,
+        fee_breakdown=fee_breakdown,
         payment_status=payment_status,
         latest_payment=latest_payment,
         deadline_ctx=deadline_ctx
@@ -567,7 +569,8 @@ def documents():
     internship = student.active_internship
     is_eligible = internship.is_eligible_for_payment if internship else False
     is_paid = internship.is_payment_verified if internship else False
-    fee = internship.completion_fee if internship else 1.0
+    fee_breakdown = internship.completion_fee_breakdown if internship else None
+    fee = fee_breakdown['total_amount'] if fee_breakdown else 234.82
     payment_status = internship.payment_status_state if internship else 'NOT_ELIGIBLE'
     latest_payment = internship.latest_payment_record if internship else None
 
@@ -578,6 +581,7 @@ def documents():
         is_eligible=is_eligible,
         is_paid=is_paid,
         fee=fee,
+        fee_breakdown=fee_breakdown,
         payment_status=payment_status,
         latest_payment=latest_payment
     )

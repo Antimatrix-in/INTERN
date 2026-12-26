@@ -277,6 +277,10 @@ class Payment(db.Model):
     # Additional backward-compatible columns used by Internship Portal:
     student_id = db.Column(db.Integer, nullable=True)
     internship_id = db.Column(db.Integer, db.ForeignKey('internships.id'), nullable=True)
+    duration_months = db.Column(db.Integer, nullable=True)
+    base_amount = db.Column(db.Float, nullable=True)
+    gst_rate = db.Column(db.Float, nullable=True)
+    gst_amount = db.Column(db.Float, nullable=True)
     transaction_id = db.Column(db.String(100), nullable=True, index=True)
     order_id = db.Column(db.String(100), nullable=True)
     handoff_reference = db.Column(db.String(100), nullable=True, index=True)
@@ -540,14 +544,14 @@ class Internship(db.Model):
         return (self.admin_approval_status or '').upper() == 'APPROVED'
 
     @property
+    def completion_fee_breakdown(self):
+        from app.services.pricing_service import calculate_completion_fee_breakdown
+        duration = self.plan.duration_months if self.plan else 1
+        return calculate_completion_fee_breakdown(duration_months=duration)
+
+    @property
     def completion_fee(self):
-        try:
-            from flask import current_app
-            if self.plan and self.plan.duration_months == 3:
-                return float(current_app.config.get('COMPLETION_FEE_3_MONTH', 1.0))
-            return float(current_app.config.get('COMPLETION_FEE_1_MONTH', 1.0))
-        except Exception:
-            return 1.0
+        return float(self.completion_fee_breakdown['total_amount'])
 
     @property
     def is_requirements_completed(self):
@@ -702,6 +706,10 @@ class PaymentHandoff(db.Model):
     reference_id = db.Column(db.String(100), unique=True, nullable=False, index=True)
     student_id = db.Column(db.Integer, db.ForeignKey('students.id'), nullable=False, index=True)
     internship_id = db.Column(db.Integer, db.ForeignKey('internships.id'), nullable=False, index=True)
+    duration_months = db.Column(db.Integer, nullable=True)
+    base_amount = db.Column(db.Float, nullable=True)
+    gst_rate = db.Column(db.Float, nullable=True)
+    gst_amount = db.Column(db.Float, nullable=True)
     amount = db.Column(db.Float, nullable=False)
     currency = db.Column(db.String(10), default='INR', nullable=False)
     purpose = db.Column(db.String(255), default='Internship Completion Credential Verification', nullable=False)
@@ -738,7 +746,10 @@ class PaymentHandoff(db.Model):
             'internship_id': self.internship_id,
             'internship_no': self.internship.internship_no if self.internship else '',
             'plan_title': self.internship.plan.title if (self.internship and self.internship.plan) else 'Project Internship',
-            'duration_months': self.internship.plan.duration_months if (self.internship and self.internship.plan) else 1,
+            'duration_months': self.duration_months if self.duration_months else (self.internship.plan.duration_months if (self.internship and self.internship.plan) else 1),
+            'base_amount': float(self.base_amount) if self.base_amount is not None else float(self.amount),
+            'gst_rate': float(self.gst_rate) if self.gst_rate is not None else 0.0,
+            'gst_amount': float(self.gst_amount) if self.gst_amount is not None else 0.0,
             'amount': float(self.amount),
             'currency': self.currency,
             'purpose': self.purpose,
