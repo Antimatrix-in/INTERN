@@ -1,205 +1,992 @@
 {% extends 'student/base_student.html' %}
 
-{% block title %}Internship Documents & Credentials — ANTI MATRIX{% endblock %}
+{% block title %}Internship Credentials & Documents — ANTI MATRIX{% endblock %}
+
+{% block extra_css %}
+<style>
+  .doc-centre {
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+
+  /* ── 1. Page Header ──────────────────────────────────────────────── */
+  .doc-header-panel {
+    background: var(--bg-surface);
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    padding: 1.5rem 1.75rem;
+    margin-bottom: 1.5rem;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .doc-header-copy {
+    max-width: 680px;
+    min-width: 0;
+  }
+
+  .doc-page-title {
+    font-family: var(--font-main);
+    font-size: 1.875rem;
+    font-weight: 600;
+    color: var(--text-main);
+    line-height: 1.22;
+    letter-spacing: -0.025em;
+    margin: 0 0 0.45rem;
+  }
+
+  .doc-page-desc {
+    font-family: var(--font-main);
+    font-size: 0.875rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    line-height: 1.55;
+    margin: 0;
+  }
+
+  .doc-payment-indicator-wrap {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .doc-payment-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-main);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25;
+    padding: 0.5rem 0.8rem;
+    border-radius: 6px;
+    border: 1px solid #E2E8F0;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .doc-payment-indicator.state-verified {
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+    color: #047857;
+  }
+
+  .doc-payment-indicator.state-pending {
+    background: #FFFBEB;
+    border-color: #FDE68A;
+    color: #B45309;
+  }
+
+  .doc-payment-indicator.state-pending:hover {
+    background: #FEF3C7;
+    border-color: #FCD34D;
+    color: #92400E;
+  }
+
+  .doc-payment-indicator.state-locked {
+    background: #F8FAFC;
+    border-color: #E2E8F0;
+    color: #475569;
+  }
+
+  /* ── 2. Document Grid & Card System ──────────────────────────────── */
+  .doc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    align-items: stretch;
+  }
+
+  .doc-card {
+    background: var(--bg-surface);
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    padding: 1.5rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .doc-card:hover {
+    border-color: #CBD5E1;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+  }
+
+  .doc-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.1rem;
+  }
+
+  .doc-icon-box {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    color: #334155;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .doc-status-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-family: var(--font-main);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.2;
+    padding: 0.25rem 0.6rem;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .doc-status-issued,
+  .doc-status-available {
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+    color: #047857;
+  }
+
+  .doc-status-onboarding {
+    background: #F8FAFC;
+    border-color: #CBD5E1;
+    color: #334155;
+  }
+
+  .doc-status-pending {
+    background: #FFFBEB;
+    border-color: #FDE68A;
+    color: #B45309;
+  }
+
+  .doc-status-locked {
+    background: #F1F5F9;
+    border-color: #E2E8F0;
+    color: #475569;
+  }
+
+  .doc-status-restricted {
+    background: #F8FAFC;
+    border-color: #E2E8F0;
+    color: #64748B;
+  }
+
+  .doc-card-title {
+    font-family: var(--font-main);
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--text-main);
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    margin: 0 0 0.45rem;
+  }
+
+  .doc-card-desc {
+    font-family: var(--font-main);
+    font-size: 0.875rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    line-height: 1.55;
+    margin: 0 0 1.25rem;
+  }
+
+  /* Supporting Metadata & Eligibility Strip */
+  .doc-meta-box {
+    margin-top: auto;
+    margin-bottom: 1.15rem;
+    padding: 0.75rem 0.9rem;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .doc-meta-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: 0.78rem;
+    line-height: 1.4;
+  }
+
+  .doc-meta-key {
+    color: var(--text-muted);
+    font-weight: 400;
+    flex-shrink: 0;
+  }
+
+  .doc-meta-val {
+    color: var(--text-main);
+    font-weight: 500;
+    text-align: right;
+    word-break: break-word;
+  }
+
+  .doc-meta-mono {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+
+  .doc-eligibility-note {
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+
+  /* ── 3. Button System ────────────────────────────────────────────── */
+  .doc-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+
+  .doc-btn {
+    flex: 1 1 auto;
+    height: 40px;
+    padding: 0 1rem;
+    border-radius: 6px;
+    font-family: var(--font-main);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+
+  .doc-btn-primary {
+    background: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: #FFFFFF;
+  }
+
+  .doc-btn-primary:hover {
+    background: var(--brand-primary-hover);
+    border-color: var(--brand-primary-hover);
+    color: #FFFFFF;
+  }
+
+  .doc-btn-secondary {
+    background: #FFFFFF;
+    border-color: #CBD5E1;
+    color: var(--text-main);
+  }
+
+  .doc-btn-secondary:hover {
+    background: #F8FAFC;
+    border-color: #94A3B8;
+    color: var(--text-main);
+  }
+
+  .doc-btn-compact {
+    flex: 0 0 auto;
+    padding: 0 0.9rem;
+  }
+
+  .doc-btn-disabled,
+  .doc-btn:disabled {
+    background: #F1F5F9;
+    border-color: #E2E8F0;
+    color: #64748B;
+    cursor: not-allowed;
+    font-weight: 500;
+  }
+
+  /* ── 4. Corporate Details Modal ──────────────────────────────────── */
+  .doc-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    z-index: 1200;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+
+  .doc-modal-backdrop.is-open {
+    display: flex;
+  }
+
+  .doc-modal-dialog {
+    background: var(--bg-surface);
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    max-width: 520px;
+    width: 100%;
+    box-shadow: 0 18px 40px -8px rgba(15, 23, 42, 0.22);
+    overflow: hidden;
+  }
+
+  .doc-modal-header {
+    padding: 1.15rem 1.4rem;
+    border-bottom: 1px solid #E2E8F0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .doc-modal-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+  }
+
+  .doc-modal-title {
+    font-family: var(--font-main);
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--text-main);
+    margin: 0;
+  }
+
+  .doc-modal-close {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .doc-modal-close:hover {
+    background: #F1F5F9;
+    color: var(--text-main);
+  }
+
+  .doc-modal-body {
+    padding: 1.25rem 1.4rem;
+  }
+
+  .doc-modal-summary {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+    line-height: 1.55;
+    margin: 0 0 1rem;
+  }
+
+  .doc-modal-rows {
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .doc-modal-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.65rem 0.9rem;
+    font-size: 0.825rem;
+    background: #FFFFFF;
+  }
+
+  .doc-modal-row + .doc-modal-row {
+    border-top: 1px solid #E2E8F0;
+  }
+
+  .doc-modal-key {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  .doc-modal-val {
+    color: var(--text-main);
+    font-weight: 500;
+    text-align: right;
+  }
+
+  .doc-modal-footer {
+    padding: 0.95rem 1.4rem;
+    border-top: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.65rem;
+  }
+
+  /* ── 5. Dark Theme Enterprise Slate ──────────────────────────────── */
+  [data-theme="dark"] .doc-header-panel,
+  [data-theme="dark"] .doc-card,
+  [data-theme="dark"] .doc-modal-dialog {
+    background: var(--bg-surface);
+    border-color: #1E293B;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+
+  [data-theme="dark"] .doc-card:hover {
+    border-color: #334155;
+  }
+
+  [data-theme="dark"] .doc-icon-box,
+  [data-theme="dark"] .doc-meta-box,
+  [data-theme="dark"] .doc-modal-footer {
+    background: var(--bg-main);
+    border-color: #1E293B;
+    color: #CBD5E1;
+  }
+
+  [data-theme="dark"] .doc-modal-header,
+  [data-theme="dark"] .doc-modal-rows,
+  [data-theme="dark"] .doc-modal-row + .doc-modal-row,
+  [data-theme="dark"] .doc-modal-footer {
+    border-color: #1E293B;
+  }
+
+  [data-theme="dark"] .doc-modal-row {
+    background: var(--bg-main);
+  }
+
+  [data-theme="dark"] .doc-modal-close:hover {
+    background: #1E293B;
+    color: #F8FAFC;
+  }
+
+  [data-theme="dark"] .doc-payment-indicator.state-verified,
+  [data-theme="dark"] .doc-status-issued,
+  [data-theme="dark"] .doc-status-available {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.3);
+    color: #34D399;
+  }
+
+  [data-theme="dark"] .doc-payment-indicator.state-pending,
+  [data-theme="dark"] .doc-status-pending {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.3);
+    color: #FCD34D;
+  }
+
+  [data-theme="dark"] .doc-payment-indicator.state-locked,
+  [data-theme="dark"] .doc-status-onboarding,
+  [data-theme="dark"] .doc-status-locked,
+  [data-theme="dark"] .doc-status-restricted {
+    background: #182230;
+    border-color: #334155;
+    color: #94A3B8;
+  }
+
+  [data-theme="dark"] .doc-btn-secondary {
+    background: #182230;
+    border-color: #334155;
+    color: #F1F5F9;
+  }
+
+  [data-theme="dark"] .doc-btn-secondary:hover {
+    background: #1E293B;
+    border-color: #475569;
+  }
+
+  [data-theme="dark"] .doc-btn-disabled,
+  [data-theme="dark"] .doc-btn:disabled {
+    background: #111822;
+    border-color: #1E293B;
+    color: #64748B;
+  }
+
+  /* ── 6. Responsive Layout ────────────────────────────────────────── */
+  @media (max-width: 900px) {
+    .doc-grid {
+      gap: 1rem;
+    }
+    .doc-card {
+      padding: 1.25rem;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .doc-header-panel {
+      padding: 1.2rem;
+    }
+    .doc-page-title {
+      font-size: 1.55rem;
+    }
+    .doc-grid {
+      grid-template-columns: 1fr;
+    }
+    .doc-payment-indicator-wrap {
+      width: 100%;
+    }
+    .doc-payment-indicator {
+      width: 100%;
+      justify-content: center;
+      white-space: normal;
+      text-align: center;
+    }
+    .doc-card-actions {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .doc-btn,
+    .doc-btn-compact {
+      width: 100%;
+      min-height: 42px;
+      white-space: normal;
+      text-align: center;
+    }
+  }
+</style>
+{% endblock %}
 
 {% block content %}
-<div style="margin-bottom: 2rem;">
-  <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
-    <div>
-      <h1 style="font-size: 1.85rem; font-weight: 800; margin-bottom: 0.35rem; color: var(--text-main);">
-        Internship Credentials & Documents
-      </h1>
-      <p style="color: var(--text-muted); font-size: 0.925rem; margin: 0;">
-        Official corporate credentials issued by ANTI MATRIX across your onboarding, active milestones, and program completion.
+{% set display_uid = (student.student_uid or (student.user.employee_id if student and student.user else '')) if student else '' %}
+{% set display_name = (student.user.full_name if (student and student.user and student.user.full_name) else display_uid) %}
+{% set track_title = (internship.plan.title if (internship and internship.plan) else 'Project Internship') %}
+{% set duration_months = (internship.plan.duration_months if (internship and internship.plan) else 1) %}
+{% set is_three_month = (internship and internship.plan and internship.plan.duration_months >= 3) %}
+{% set active_project = (internship.active_assignment.project if (internship and internship.active_assignment and internship.active_assignment.project) else None) %}
+{% set mentor_name = (internship.assigned_mentor_name if internship else 'Not Assigned') %}
+{% set mentor_email = (internship.assigned_mentor.email if (internship and internship.assigned_mentor) else '') %}
+{% set offer_ref = (offer_issuance.offer_letter_number if (offer_issuance and offer_issuance.offer_letter_number) else '') %}
+{% set offer_role = (offer_issuance.offered_role if (offer_issuance and offer_issuance.offered_role) else track_title) %}
+
+<div class="doc-centre">
+  <!-- 1. Corporate Page Header -->
+  <section class="doc-header-panel" aria-label="Document Centre Header">
+    <div class="doc-header-copy">
+      <h1 class="doc-page-title">Internship Credentials & Documents</h1>
+      <p class="doc-page-desc">
+        Access your official internship certificates, employment credentials, offer letters and joining documents.
       </p>
     </div>
 
-    <!-- Payment status badge header -->
-    <div>
+    <div class="doc-payment-indicator-wrap">
       {% if is_paid %}
-      <span style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.8rem; font-weight: 700; padding: 0.35rem 0.85rem; border-radius: 999px;">
-        <span style="width: 7px; height: 7px; border-radius: 50%; background: #10B981;"></span>
-        Payment Verified • Credentials Unlocked
-      </span>
+        <span class="doc-payment-indicator state-verified">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          Payment Verified · Credentials Unlocked
+        </span>
       {% elif is_eligible %}
-      <a href="{{ url_for('student.claim_certificate') }}" style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(59, 130, 246, 0.15); color: #60A5FA; border: 1px solid rgba(59, 130, 246, 0.35); font-size: 0.8rem; font-weight: 700; padding: 0.35rem 0.85rem; border-radius: 999px; text-decoration: none;">
-        <span style="width: 7px; height: 7px; border-radius: 50%; background: #60A5FA;"></span>
-        Completion Approved • Pay ₹{{ "%.2f"|format(fee) }} to Unlock →
-      </a>
+        <a href="{{ url_for('student.claim_certificate') }}" class="doc-payment-indicator state-pending">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+          Payment Required · ₹{{ "%.2f"|format(fee) }} to Unlock
+        </a>
       {% else %}
-      <span style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(100, 116, 139, 0.12); color: #94A3B8; border: 1px solid rgba(100, 116, 139, 0.25); font-size: 0.8rem; font-weight: 600; padding: 0.35rem 0.85rem; border-radius: 999px;">
-        <span>🔒</span> Credentials Locked (In Progress)
-      </span>
+        <span class="doc-payment-indicator state-locked">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+          Completion Verification Pending
+        </span>
       {% endif %}
     </div>
-  </div>
-</div>
+  </section>
 
-<!-- Documents Grid -->
-<div class="grid-2">
+  <!-- 2. Two-Column Document Cards Grid -->
+  <section class="doc-grid" aria-label="Official Internship Documents">
 
-  <!-- Card 1: Official Completion Certificate -->
-  <div class="card" style="border: 1px solid {% if is_paid %}rgba(16, 185, 129, 0.4){% elif is_eligible %}rgba(59, 130, 246, 0.4){% else %}var(--border-subtle){% endif %};">
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.25rem;">
-      <div style="width: 44px; height: 44px; border-radius: var(--radius-sm); background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25); display: flex; align-items: center; justify-content: center; color: var(--primary-light);">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"></circle><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>
-      </div>
-      {% if is_paid %}
-        <span class="status-badge" style="background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.3);">✓ Verified & Issued</span>
-      {% elif is_eligible %}
-        <span class="status-badge" style="background: rgba(59, 130, 246, 0.15); color: #60A5FA; border: 1px solid rgba(59, 130, 246, 0.3);">Payment Required</span>
-      {% else %}
-        <span class="status-badge badge-locked">Locked 🔒</span>
-      {% endif %}
-    </div>
-
-    <h3 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 0.4rem; color: var(--text-main);">
-      Internship Completion Certificate
-    </h3>
-    <p style="color: var(--text-muted); font-size: 0.885rem; line-height: 1.5; margin-bottom: 1.5rem;">
-      Official cryptographic completion credential signed by Anti-Matrix Technical Board with unique verification ID and public QR code.
-    </p>
-
-    {% if is_paid %}
-      <a href="{{ url_for('student.download_document', doc_type='certificate') }}" class="btn btn-primary btn-block" style="font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        Download Official Certificate (PDF)
-      </a>
-    {% elif is_eligible %}
-      <a href="{{ url_for('student.claim_certificate') }}" class="btn btn-primary btn-block" style="font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">
-        Pay ₹{{ "%.2f"|format(fee) }} & Unlock Certificate →
-      </a>
-      {% if fee_breakdown %}
-      <div style="margin-top: 0.55rem; font-size: 0.78rem; color: var(--text-muted); text-align: center;">
-        Base Fee: ₹{{ "%.2f"|format(fee_breakdown.base_amount) }} + GST ({{ "%.0f"|format(fee_breakdown.gst_rate) }}%): ₹{{ "%.2f"|format(fee_breakdown.gst_amount) }} = Total: ₹{{ "%.2f"|format(fee_breakdown.total_amount) }}
-      </div>
-      {% endif %}
-    {% else %}
-      <button disabled class="btn btn-secondary btn-block" style="opacity: 0.6; cursor: not-allowed;">
-        Locked (Requires Milestone Approval)
-      </button>
-    {% endif %}
-  </div>
-
-  <!-- Card 2: Official Experience Letter (3-Month Track) -->
-  <div class="card" style="border: 1px solid {% if is_paid and internship.plan and internship.plan.duration_months >= 3 %}rgba(139, 92, 246, 0.4){% elif is_eligible and internship.plan and internship.plan.duration_months >= 3 %}rgba(139, 92, 246, 0.25){% else %}var(--border-subtle){% endif %};">
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.25rem;">
-      <div style="width: 44px; height: 44px; border-radius: var(--radius-sm); background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.25); display: flex; align-items: center; justify-content: center; color: var(--accent-purple);">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>
-      </div>
-      {% if internship and internship.plan and internship.plan.duration_months >= 3 %}
-        {% if is_paid %}
-          <span class="status-badge" style="background: rgba(139, 92, 246, 0.15); color: #A78BFA; border: 1px solid rgba(139, 92, 246, 0.3);">✓ Verified & Issued</span>
+    <!-- Card 1: Internship Completion Certificate -->
+    <article class="doc-card" id="docCardCertificate">
+      <div class="doc-card-head">
+        <div class="doc-icon-box" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8" r="6"></circle>
+            <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
+          </svg>
+        </div>
+        {% if is_paid and (cert_verification or (cert_issued_doc and cert_issued_doc.status == 'ISSUED')) %}
+          <span class="doc-status-label doc-status-issued">Issued</span>
+        {% elif is_paid %}
+          <span class="doc-status-label doc-status-available">Available</span>
         {% elif is_eligible %}
-          <span class="status-badge" style="background: rgba(139, 92, 246, 0.15); color: #A78BFA;">Payment Required</span>
+          <span class="doc-status-label doc-status-pending">Pending Payment</span>
         {% else %}
-          <span class="status-badge badge-locked">Locked 🔒</span>
+          <span class="doc-status-label doc-status-locked">Locked</span>
         {% endif %}
-      {% else %}
-        <span class="status-badge" style="background: rgba(100, 116, 139, 0.1); color: var(--text-muted);">3-Month Track Only</span>
-      {% endif %}
-    </div>
+      </div>
 
-    <h3 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 0.4rem; color: var(--text-main);">
-      Official Experience Letter
-    </h3>
-    <p style="color: var(--text-muted); font-size: 0.885rem; line-height: 1.5; margin-bottom: 1.5rem;">
-      Formal corporate work experience credential on company letterhead summarizing 3-month industrial tenure, domain responsibilities, and mentor evaluations.
-    </p>
+      <h2 class="doc-card-title">Internship Completion Certificate</h2>
+      <p class="doc-card-desc">
+        Official completion credential signed by the Anti-Matrix Technical Board with unique verification ID and public QR verification.
+      </p>
 
-    {% if internship and internship.plan and internship.plan.duration_months >= 3 %}
-      {% if is_paid %}
-        <a href="{{ url_for('student.download_document', doc_type='experience_letter') }}" class="btn btn-secondary btn-block" style="font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; background: rgba(139, 92, 246, 0.15); color: #A78BFA; border-color: rgba(139, 92, 246, 0.4);">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          Download Experience Letter (PDF)
-        </a>
-      {% elif is_eligible %}
-        <a href="{{ url_for('student.claim_certificate') }}" class="btn btn-secondary btn-block" style="font-weight: 600;">
-          Unlocks with Single Completion Payment (₹{{ "%.2f"|format(fee) }})
-        </a>
-      {% else %}
-        <button disabled class="btn btn-secondary btn-block" style="opacity: 0.6; cursor: not-allowed;">
-          Locked (Requires 3-Month Completion)
+      <div class="doc-meta-box">
+        {% if is_paid and cert_verification %}
+          <div class="doc-meta-row">
+            <span class="doc-meta-key">Verification ID</span>
+            <span class="doc-meta-val doc-meta-mono">{{ cert_verification.certificate_no }}</span>
+          </div>
+          <div class="doc-meta-row">
+            <span class="doc-meta-key">Issued Date</span>
+            <span class="doc-meta-val">{{ cert_verification.issue_date }}</span>
+          </div>
+        {% elif is_paid %}
+          <div class="doc-meta-row">
+            <span class="doc-meta-key">Verification Status</span>
+            <span class="doc-meta-val">Ready for PDF & QR Generation</span>
+          </div>
+        {% elif is_eligible %}
+          <div class="doc-meta-row">
+            <span class="doc-meta-key">Verification Fee</span>
+            <span class="doc-meta-val">
+              {% if fee_breakdown %}
+                Base ₹{{ "%.2f"|format(fee_breakdown.base_amount) }} + {{ "%.0f"|format(fee_breakdown.gst_rate) }}% GST = ₹{{ "%.2f"|format(fee_breakdown.total_amount) }}
+              {% else %}
+                Total ₹{{ "%.2f"|format(fee) }}
+              {% endif %}
+            </span>
+          </div>
+        {% else %}
+          <div class="doc-eligibility-note">
+            Eligibility: Unlocks after all weekly milestones are completed, approved by your administrator, and fee-verified.
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="doc-card-actions">
+        {% if is_paid %}
+          <a href="{{ url_for('student.download_document', doc_type='certificate') }}" class="doc-btn doc-btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            Download Certificate (PDF)
+          </a>
+          {% if cert_verification %}
+            <a href="{{ url_for('main.verify_certificate', certificate_id=cert_verification.certificate_no) }}" class="doc-btn doc-btn-secondary doc-btn-compact">
+              Verify QR
+            </a>
+          {% endif %}
+        {% elif is_eligible %}
+          <a href="{{ url_for('student.claim_certificate') }}" class="doc-btn doc-btn-primary">
+            Pay ₹{{ "%.2f"|format(fee) }} & Unlock Certificate
+          </a>
+        {% else %}
+          <button type="button" disabled class="doc-btn doc-btn-disabled">
+            Locked — Milestone Approval Required
+          </button>
+        {% endif %}
+      </div>
+    </article>
+
+    <!-- Card 2: Official Experience Letter -->
+    <article class="doc-card" id="docCardExperience">
+      <div class="doc-card-head">
+        <div class="doc-icon-box" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
+            <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
+          </svg>
+        </div>
+        {% if is_three_month %}
+          {% if is_paid and exp_issued_doc and exp_issued_doc.status == 'ISSUED' %}
+            <span class="doc-status-label doc-status-issued">Issued</span>
+          {% elif is_paid %}
+            <span class="doc-status-label doc-status-available">Available</span>
+          {% elif is_eligible %}
+            <span class="doc-status-label doc-status-pending">Pending Payment</span>
+          {% else %}
+            <span class="doc-status-label doc-status-locked">Locked</span>
+          {% endif %}
+        {% else %}
+          <span class="doc-status-label doc-status-restricted">Not Eligible</span>
+        {% endif %}
+      </div>
+
+      <h2 class="doc-card-title">Official Experience Letter</h2>
+      <p class="doc-card-desc">
+        Formal work experience credential on company letterhead summarizing 3-month industrial tenure, domain scope, and mentor evaluation.
+      </p>
+
+      <div class="doc-meta-box">
+        {% if is_three_month %}
+          {% if is_paid and exp_issued_doc %}
+            <div class="doc-meta-row">
+              <span class="doc-meta-key">Document No</span>
+              <span class="doc-meta-val doc-meta-mono">{{ exp_issued_doc.document_no }}</span>
+            </div>
+            <div class="doc-meta-row">
+              <span class="doc-meta-key">Track Tenure</span>
+              <span class="doc-meta-val">{{ duration_months }} Months</span>
+            </div>
+          {% elif is_paid %}
+            <div class="doc-meta-row">
+              <span class="doc-meta-key">Eligibility Track</span>
+              <span class="doc-meta-val">{{ duration_months }}-Month Plan · Ready for PDF</span>
+            </div>
+          {% elif is_eligible %}
+            <div class="doc-meta-row">
+              <span class="doc-meta-key">Unlock Condition</span>
+              <span class="doc-meta-val">Included with ₹{{ "%.2f"|format(fee) }} Completion Fee</span>
+            </div>
+          {% else %}
+            <div class="doc-eligibility-note">
+              Eligibility: Requires 3-month track completion, admin approval, and completion fee verification.
+            </div>
+          {% endif %}
+        {% else %}
+          <div class="doc-eligibility-note">
+            Eligibility: Available exclusively for the 3-Month Internship Plan (current enrollment: {{ duration_months }}-Month).
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="doc-card-actions">
+        {% if is_three_month %}
+          {% if is_paid %}
+            <a href="{{ url_for('student.download_document', doc_type='experience_letter') }}" class="doc-btn doc-btn-primary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              Download Experience Letter (PDF)
+            </a>
+          {% elif is_eligible %}
+            <a href="{{ url_for('student.claim_certificate') }}" class="doc-btn doc-btn-secondary">
+              Pay ₹{{ "%.2f"|format(fee) }} & Unlock Credentials
+            </a>
+          {% else %}
+            <button type="button" disabled class="doc-btn doc-btn-disabled">
+              Locked — Completion Required
+            </button>
+          {% endif %}
+        {% else %}
+          <button type="button" disabled class="doc-btn doc-btn-disabled">
+            Not Eligible — 3-Month Plan Only
+          </button>
+        {% endif %}
+      </div>
+    </article>
+
+    <!-- Card 3: Official Offer Letter -->
+    <article class="doc-card" id="docCardOffer">
+      <div class="doc-card-head">
+        <div class="doc-icon-box" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+        </div>
+        {% if offer_ref %}
+          <span class="doc-status-label doc-status-issued">Issued</span>
+        {% elif internship %}
+          <span class="doc-status-label doc-status-available">Available</span>
+        {% else %}
+          <span class="doc-status-label doc-status-pending">Pending</span>
+        {% endif %}
+      </div>
+
+      <h2 class="doc-card-title">Official Offer Letter</h2>
+      <p class="doc-card-desc">
+        Formal internship selection record detailing your enrolled track, program terms, and assigned project scope.
+      </p>
+
+      <div class="doc-meta-box">
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">{{ 'Offer Reference' if offer_ref else 'Employee ID' }}</span>
+          <span class="doc-meta-val doc-meta-mono">{{ offer_ref or display_uid or '—' }}</span>
+        </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Program Track</span>
+          <span class="doc-meta-val">{{ offer_role }}</span>
+        </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Onboarding Status</span>
+          <span class="doc-meta-val">{{ (internship.status | replace('_', ' ') | title) if internship else 'Pending Assignment' }}</span>
+        </div>
+      </div>
+
+      <div class="doc-card-actions">
+        <button type="button" class="doc-btn doc-btn-secondary" onclick="openDocModal('offer')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+          View Offer Details
         </button>
-      {% endif %}
-    {% else %}
-      <button disabled class="btn btn-secondary btn-block" style="opacity: 0.4; cursor: not-allowed;">
-        Exclusive to 3-Month Professional Plan
+      </div>
+    </article>
+
+    <!-- Card 4: Official Joining Letter -->
+    <article class="doc-card" id="docCardJoining">
+      <div class="doc-card-head">
+        <div class="doc-icon-box" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <polyline points="17 11 19 13 23 9"></polyline>
+          </svg>
+        </div>
+        {% if internship %}
+          <span class="doc-status-label doc-status-available">Available</span>
+        {% else %}
+          <span class="doc-status-label doc-status-pending">Pending</span>
+        {% endif %}
+      </div>
+
+      <h2 class="doc-card-title">Official Joining Letter</h2>
+      <p class="doc-card-desc">
+        Induction credential confirming your allocated Employee ID, assigned technical mentor, and internship commencement date.
+      </p>
+
+      <div class="doc-meta-box">
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Employee ID</span>
+          <span class="doc-meta-val doc-meta-mono">{{ display_uid or '—' }}</span>
+        </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Technical Mentor</span>
+          <span class="doc-meta-val">{{ mentor_name }}</span>
+        </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Commencement</span>
+          <span class="doc-meta-val">{{ internship.start_date if internship else 'Not Scheduled' }}</span>
+        </div>
+      </div>
+
+      <div class="doc-card-actions">
+        <button type="button" class="doc-btn doc-btn-secondary" onclick="openDocModal('joining')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle></svg>
+          View Joining Details
+        </button>
+      </div>
+    </article>
+
+  </section>
+</div>
+
+<!-- Corporate Document Details Modal -->
+<div id="docDetailModal" class="doc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="docModalTitle" aria-hidden="true">
+  <div class="doc-modal-dialog">
+    <div class="doc-modal-header">
+      <div class="doc-modal-title-group">
+        <h3 id="docModalTitle" class="doc-modal-title">Document Details</h3>
+      </div>
+      <button type="button" class="doc-modal-close" aria-label="Close modal" onclick="closeDocModal()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
-    {% endif %}
-  </div>
-
-  <!-- Card 3: Offer Letter -->
-  <div class="card">
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.25rem;">
-      <div style="width: 44px; height: 44px; border-radius: var(--radius-sm); background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.25); display: flex; align-items: center; justify-content: center; color: var(--info);">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-      </div>
-      <span class="status-badge" style="background: rgba(59, 130, 246, 0.12); color: #60A5FA;">Active Onboarding</span>
     </div>
-
-    <h3 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 0.4rem; color: var(--text-main);">
-      Official Offer Letter
-    </h3>
-    <p style="color: var(--text-muted); font-size: 0.885rem; line-height: 1.5; margin-bottom: 1.5rem;">
-      Formal corporate internship selection document detailing track terms, program objectives, and project assignment scope.
-    </p>
-
-    <button onclick="showDocNotice('Official Offer Letter', 'Your formal onboarding selection terms are registered under Employee ID: {{ student.student_uid }}.')" class="btn btn-secondary btn-block">
-      View Offer Details
-    </button>
-  </div>
-
-  <!-- Card 4: Joining Letter -->
-  <div class="card">
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.25rem;">
-      <div style="width: 44px; height: 44px; border-radius: var(--radius-sm); background: rgba(6, 182, 212, 0.1); border: 1px solid rgba(6, 182, 212, 0.25); display: flex; align-items: center; justify-content: center; color: var(--accent-cyan);">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><polyline points="16 11 18 13 22 9"></polyline></svg>
-      </div>
-      <span class="status-badge" style="background: rgba(6, 182, 212, 0.12); color: #22D3EE;">Active Induction</span>
+    <div class="doc-modal-body">
+      <p id="docModalSummary" class="doc-modal-summary"></p>
+      <div id="docModalRows" class="doc-modal-rows"></div>
     </div>
-
-    <h3 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 0.4rem; color: var(--text-main);">
-      Official Joining Letter
-    </h3>
-    <p style="color: var(--text-muted); font-size: 0.885rem; line-height: 1.5; margin-bottom: 1.5rem;">
-      Formal induction credentials containing your allocated Employee ID ({{ student.student_uid }}), reporting mentor, and commencement timestamp.
-    </p>
-
-    <button onclick="showDocNotice('Official Joining Letter', 'Induction registered for Employee ID {{ student.student_uid }} commencing {{ internship.start_date if internship else "N/A" }}.')" class="btn btn-secondary btn-block">
-      View Joining Details
-    </button>
-  </div>
-
-</div>
-
-<!-- Notice Modal -->
-<div id="docNoticeModal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(4px); z-index: 1000; align-items: center; justify-content: center; padding: 1rem;">
-  <div style="background: var(--bg-surface); border-radius: var(--radius-md); padding: 1.75rem; max-width: 480px; width: 100%; box-shadow: var(--shadow-xl); border: 1px solid var(--border-subtle);">
-    <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem;">
-      <div style="width: 36px; height: 36px; border-radius: 50%; background: rgba(59, 130, 246, 0.15); color: var(--info); display: flex; align-items: center; justify-content: center;">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
-      </div>
-      <h3 id="docNoticeTitle" style="font-size: 1.15rem; font-weight: 700; color: var(--text-main); margin: 0;">Document Information</h3>
-    </div>
-    <p id="docNoticeMessage" style="color: var(--text-muted); font-size: 0.925rem; line-height: 1.6; margin-bottom: 1.5rem;">
-    </p>
-    <div style="display: flex; justify-content: flex-end;">
-      <button onclick="closeDocNotice()" class="btn btn-primary btn-sm">Understood</button>
+    <div class="doc-modal-footer">
+      <a href="{{ url_for('student.profile') }}" class="doc-btn doc-btn-secondary doc-btn-compact">Open Profile</a>
+      <button type="button" class="doc-btn doc-btn-primary doc-btn-compact" onclick="closeDocModal()">Close</button>
     </div>
   </div>
 </div>
+
+<!-- Structured Record Data for Offer & Joining Detail Modals -->
+<script id="docRecordPayload" type="application/json">
+{{ {
+  "offer": {
+    "title": "Official Offer Letter",
+    "summary": "Your registered onboarding offer details and program allocation terms with Anti-Matrix.",
+    "rows": [
+      ["Candidate Name", display_name],
+      ["Employee ID", display_uid or "Pending"],
+      ["Offer Reference", offer_ref or "Standard Portal Allocation"],
+      ["Internship Track", offer_role],
+      ["Program Duration", (duration_months|string) ~ (" Month" if duration_months == 1 else " Months")],
+      ["Allocated Project", active_project.title if active_project else "Track Assignment"],
+      ["Onboarding Status", (internship.status | replace("_", " ") | title) if internship else "Pending"]
+    ]
+  },
+  "joining": {
+    "title": "Official Joining Letter",
+    "summary": "Formal induction confirmation containing your Employee ID, reporting mentor, and tenure schedule.",
+    "rows": [
+      ["Intern Name", display_name],
+      ["Employee ID", display_uid or "Pending"],
+      ["Internship ID", internship.internship_no if internship else "—"],
+      ["Assigned Technical Mentor", mentor_name ~ (" (" ~ mentor_email ~ ")" if mentor_email else "")],
+      ["Commencement Date", internship.start_date if internship else "Not Scheduled"],
+      ["Expected Completion", internship.end_date if internship else "—"],
+      ["Allocated Project Code", active_project.project_code if active_project else "Pending Assignment"]
+    ]
+  }
+} | tojson }}
+</script>
 {% endblock %}
 
 {% block extra_js %}
 <script>
-  function showDocNotice(title, message) {
-    document.getElementById('docNoticeTitle').innerText = title;
-    document.getElementById('docNoticeMessage').innerText = message;
-    document.getElementById('docNoticeModal').style.display = 'flex';
-  }
-  function closeDocNotice() {
-    document.getElementById('docNoticeModal').style.display = 'none';
-  }
+  (function () {
+    var modal = document.getElementById('docDetailModal');
+    var titleEl = document.getElementById('docModalTitle');
+    var summaryEl = document.getElementById('docModalSummary');
+    var rowsEl = document.getElementById('docModalRows');
+    var payloadEl = document.getElementById('docRecordPayload');
+    var docPayload = {};
+
+    if (payloadEl) {
+      try {
+        docPayload = JSON.parse(payloadEl.textContent);
+      } catch (e) {
+        docPayload = {};
+      }
+    }
+
+    window.openDocModal = function (key) {
+      var spec = docPayload[key];
+      if (!spec || !modal) return;
+      titleEl.textContent = spec.title || 'Document Details';
+      summaryEl.textContent = spec.summary || '';
+      rowsEl.innerHTML = '';
+
+      (spec.rows || []).forEach(function (pair) {
+        var row = document.createElement('div');
+        row.className = 'doc-modal-row';
+
+        var k = document.createElement('span');
+        k.className = 'doc-modal-key';
+        k.textContent = pair[0];
+
+        var v = document.createElement('span');
+        v.className = 'doc-modal-val';
+        v.textContent = pair[1] || '—';
+
+        row.appendChild(k);
+        row.appendChild(v);
+        rowsEl.appendChild(row);
+      });
+
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
+    };
+
+    window.closeDocModal = function () {
+      if (!modal) return;
+      modal.classList.remove('is-open');
+      modal.setAttribute('aria-hidden', 'true');
+    };
+
+    if (modal) {
+      modal.addEventListener('click', function (ev) {
+        if (ev.target === modal) window.closeDocModal();
+      });
+    }
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && modal && modal.classList.contains('is-open')) {
+        window.closeDocModal();
+      }
+    });
+  })();
 </script>
 {% endblock %}

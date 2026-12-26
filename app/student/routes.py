@@ -574,6 +574,17 @@ def documents():
     payment_status = internship.payment_status_state if internship else 'NOT_ELIGIBLE'
     latest_payment = internship.latest_payment_record if internship else None
 
+    cert_verification = internship.verification if internship else None
+    cert_issued_doc = (
+        internship.issued_documents.filter_by(doc_type='CERTIFICATE').first()
+        if internship else None
+    )
+    exp_issued_doc = (
+        internship.issued_documents.filter_by(doc_type='EXPERIENCE_LETTER').first()
+        if internship else None
+    )
+    offer_issuance = getattr(student.user, 'candidate_issuance', None) if student and student.user else None
+
     return render_template(
         'student/documents.html',
         student=student,
@@ -583,7 +594,11 @@ def documents():
         fee=fee,
         fee_breakdown=fee_breakdown,
         payment_status=payment_status,
-        latest_payment=latest_payment
+        latest_payment=latest_payment,
+        cert_verification=cert_verification,
+        cert_issued_doc=cert_issued_doc,
+        exp_issued_doc=exp_issued_doc,
+        offer_issuance=offer_issuance
     )
 
 
