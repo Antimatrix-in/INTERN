@@ -741,10 +741,10 @@ def approve_internship_completion(internship_id):
     internship = Internship.query.get_or_404(internship_id)
     student = internship.student
 
-    # Verify requirements are met
-    if not internship.is_requirements_completed:
+    # Verify requirements and submissions are met and reviewed
+    if not internship.is_requirements_completed or not internship.is_submissions_reviewed:
         flash(
-            f'Cannot approve completion: {student.user.full_name} has not finished all project milestones '
+            f'Cannot approve completion: {student.user.full_name} has incomplete milestones or unreviewed submissions '
             f'(current progress: {internship.progress_percent}%).',
             'warning'
         )

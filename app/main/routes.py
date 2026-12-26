@@ -120,3 +120,25 @@ def confirm_external_payment():
     )
     status_code = res.get('status_code', 200 if res.get('success') else 400)
     return jsonify(res), status_code
+
+
+@main_bp.route('/api/external-payment/order-created', methods=['POST'])
+@csrf.exempt
+def register_external_payment_order():
+    """
+    Server-to-server registration called by antimatrix.co.in immediately after creating
+    a Cashfree order for a valid unexpired handoff so late settlement/webhook reconciliation
+    remains possible even if the 10-minute checkout window expires during payment.
+    """
+    from app.services.external_payment_service import ExternalPaymentService
+    raw_body = request.get_data()
+    signature = request.headers.get('x-signature') or request.headers.get('x-antimatrix-signature') or request.headers.get('x-webhook-signature')
+    timestamp = request.headers.get('x-timestamp') or request.headers.get('x-webhook-timestamp')
+
+    res = ExternalPaymentService.record_created_order(
+        raw_body=raw_body,
+        signature=signature,
+        timestamp=timestamp
+    )
+    status_code = res.get('status_code', 200 if res.get('success') else 400)
+    return jsonify(res), status_code

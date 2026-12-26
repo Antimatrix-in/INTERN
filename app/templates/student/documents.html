@@ -22,7 +22,7 @@
         Payment Verified • Credentials Unlocked
       </span>
       {% elif is_eligible %}
-      <a href="{{ url_for('student.payment_checkout') }}" style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(59, 130, 246, 0.15); color: #60A5FA; border: 1px solid rgba(59, 130, 246, 0.35); font-size: 0.8rem; font-weight: 700; padding: 0.35rem 0.85rem; border-radius: 999px; text-decoration: none;">
+      <a href="{{ url_for('student.claim_certificate') }}" style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(59, 130, 246, 0.15); color: #60A5FA; border: 1px solid rgba(59, 130, 246, 0.35); font-size: 0.8rem; font-weight: 700; padding: 0.35rem 0.85rem; border-radius: 999px; text-decoration: none;">
         <span style="width: 7px; height: 7px; border-radius: 50%; background: #60A5FA;"></span>
         Completion Approved • Pay ₹{{ "%.0f"|format(fee) }} to Unlock →
       </a>
@@ -66,7 +66,7 @@
         Download Official Certificate (PDF)
       </a>
     {% elif is_eligible %}
-      <a href="{{ url_for('student.payment_checkout') }}" class="btn btn-primary btn-block" style="font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">
+      <a href="{{ url_for('student.claim_certificate') }}" class="btn btn-primary btn-block" style="font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">
         Pay ₹{{ "%.0f"|format(fee) }} & Unlock Certificate →
       </a>
     {% else %}
@@ -109,7 +109,7 @@
           Download Experience Letter (PDF)
         </a>
       {% elif is_eligible %}
-        <a href="{{ url_for('student.payment_checkout') }}" class="btn btn-secondary btn-block" style="font-weight: 600;">
+        <a href="{{ url_for('student.claim_certificate') }}" class="btn btn-secondary btn-block" style="font-weight: 600;">
           Unlocks with Completion Payment (₹{{ "%.0f"|format(fee) }})
         </a>
       {% else %}

@@ -563,20 +563,64 @@ class Internship(db.Model):
         assignment = self.active_assignment
         if not assignment:
             return False
-        for m in assignment.weekly_milestones.all():
+        milestones = assignment.weekly_milestones.order_by(WeeklyMilestone.week_number.asc()).all()
+        if not milestones:
+            return False
+        for m in milestones:
             for sub in m.submissions.all():
                 if sub.status in ['SUBMITTED', 'UNDER_REVIEW', 'REVISION_REQUIRED', 'REDO_REQUIRED']:
                     return False
+        final_milestone = milestones[-1]
+        final_subs = final_milestone.submissions.all()
+        if final_subs:
+            if not any(s.status in ['APPROVED', 'COMPLETED'] for s in final_subs):
+                return False
         return True
+
+    @property
+    def is_completion_fee_account_allowed(self):
+        """
+        Safeguard for temporary ₹1 completion test pricing:
+        When RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT is enabled, allow checkout ONLY for
+        explicitly designated admin-owned test accounts so real students cannot
+        claim certificates at temporary test pricing.
+        """
+        try:
+            from flask import current_app
+            if not current_app.config.get('RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT', True):
+                return True
+            user = self.student.user if self.student else None
+            if not user:
+                return False
+            allowed_emails = [
+                str(e).strip().lower()
+                for e in (current_app.config.get('TEST_PAYMENT_ALLOWED_EMAILS') or [])
+                if str(e).strip()
+            ]
+            allowed_uids = [
+                str(u).strip().upper()
+                for u in (current_app.config.get('TEST_PAYMENT_ALLOWED_USER_IDS') or [])
+                if str(u).strip()
+            ]
+            user_email = (user.email or '').strip().lower()
+            user_login_id = (user.login_user_id or '').strip().upper()
+            user_emp_id = (user.employee_id or '').strip().upper()
+            return (
+                (user_email and user_email in allowed_emails) or
+                (user_login_id and user_login_id in allowed_uids) or
+                (user_emp_id and user_emp_id in allowed_uids)
+            )
+        except Exception:
+            return False
 
     @property
     def is_eligible_for_payment(self):
         """
         Student must satisfy all conditions:
         1. Internship requirements are completed.
-        2. Required submissions are reviewed.
+        2. Required submissions are reviewed (including final week).
         3. Admin explicitly approves internship completion.
-        4. Student's account is active and eligible for certificate issuance.
+        4. Student's account is active and allowed under completion-fee pricing rules.
         """
         if not self.student or not self.student.user or not self.student.user.is_active:
             return False
@@ -585,6 +629,8 @@ class Internship(db.Model):
         if not self.is_submissions_reviewed:
             return False
         if not self.is_completion_approved:
+            return False
+        if not self.is_completion_fee_account_allowed:
             return False
         return True
 

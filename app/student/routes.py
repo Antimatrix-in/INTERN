@@ -668,11 +668,9 @@ def payment_return():
 def payment_checkout():
     """
     Hosted Cashfree Payment Checkout page.
-    Strictly blocked until all 4 eligibility conditions are fulfilled:
-    1. Internship requirements completed (100% progress).
-    2. Submissions reviewed.
-    3. Explicit admin completion approval granted.
-    4. Account eligible for certification.
+    Strictly blocked until all 4 eligibility conditions are fulfilled.
+    When two-application external handoff is active (production), never initializes
+    Cashfree Web SDK on intern.antimatrix.co.in; redirects to claim_certificate.
     """
     student = get_current_student()
     internship = student.active_internship
@@ -690,6 +688,9 @@ def payment_checkout():
     if internship.is_payment_verified:
         flash('Your completion fee has already been paid and verified. Your certificates are unlocked!', 'info')
         return redirect(url_for('student.documents'))
+
+    if current_app.config.get('USE_EXTERNAL_PAYMENT_HANDOFF', True):
+        return redirect(url_for('student.claim_certificate'))
 
     fee_amount = internship.completion_fee
     latest_payment = internship.latest_payment_record
@@ -711,10 +712,15 @@ def payment_checkout():
 def payment_create_order():
     """
     Server-side order creation.
-    Authenticates student, verifies eligibility on backend, retrieves fee from config,
-    and returns payment_session_id to frontend Cashfree SDK.
-    Never accepts fee or student identity from untrusted frontend input.
+    Disabled when external checkout on antimatrix.co.in is active.
     """
+    if current_app.config.get('USE_EXTERNAL_PAYMENT_HANDOFF', True):
+        return jsonify({
+            'success': False,
+            'error': 'Checkout must be completed via the authorized Anti-Matrix payment domain.',
+            'redirect_url': url_for('student.claim_certificate')
+        }), 403
+
     student = get_current_student()
     internship = student.active_internship
 

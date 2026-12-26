@@ -186,6 +186,78 @@ class ExternalPaymentService:
             return False
 
     @classmethod
+    def record_created_order(cls, raw_body=None, signature=None, timestamp=None, data=None):
+        """
+        Records a Cashfree order created by antimatrix.co.in for an active unexpired handoff.
+        This enables safe reconciliation later even if the 10-minute checkout handoff expires
+        before Cashfree finishes async settlement or webhook delivery.
+        """
+        if isinstance(raw_body, bytes):
+            body_str = raw_body.decode('utf-8')
+        elif raw_body is not None:
+            body_str = str(raw_body)
+        elif data is not None:
+            body_str = json.dumps(data)
+            raw_body = body_str.encode('utf-8')
+        else:
+            body_str = "{}"
+            raw_body = b"{}"
+
+        if not cls.verify_signature(signature, timestamp, raw_body):
+            return {
+                'success': False,
+                'error': 'Authentication failed: Invalid HMAC signature or expired timestamp.',
+                'status_code': 401
+            }
+
+        try:
+            if data is None:
+                data = json.loads(body_str)
+        except Exception as e:
+            return {'success': False, 'error': f'Malformed JSON payload: {str(e)}', 'status_code': 400}
+
+        handoff_token = data.get('handoff_token')
+        reference_id = data.get('reference_id')
+        cashfree_order_id = data.get('cashfree_order_id') or data.get('order_id')
+        if not (handoff_token or reference_id) or not cashfree_order_id:
+            return {'success': False, 'error': 'Missing handoff identifier or cashfree_order_id.', 'status_code': 400}
+
+        handoff = cls.get_handoff(handoff_token or reference_id)
+        if not handoff:
+            return {'success': False, 'error': 'Payment handoff record not found.', 'status_code': 404}
+        if handoff.is_consumed:
+            return {'success': True, 'message': 'Handoff already consumed.', 'status_code': 200}
+        if handoff.is_expired:
+            return {'success': False, 'error': 'Cannot register new order against expired handoff.', 'status_code': 410}
+
+        existing = Payment.query.filter(
+            (Payment.cashfree_order_id == cashfree_order_id) |
+            (Payment.order_id == cashfree_order_id)
+        ).first()
+        now = datetime.utcnow()
+        if not existing:
+            payment_rec = Payment(
+                student_id=handoff.student_id,
+                internship_id=handoff.internship_id,
+                order_id=cashfree_order_id,
+                cashfree_order_id=cashfree_order_id,
+                cashfree_payment_session_id=data.get('payment_session_id'),
+                amount=float(handoff.amount),
+                currency='INR',
+                status='PENDING',
+                payment_status='pending',
+                gateway='cashfree_external',
+                handoff_reference=handoff.reference_id,
+                created_at=now,
+                updated_at=now
+            )
+            db.session.add(payment_rec)
+            handoff.payment_id = payment_rec.id
+            handoff.updated_at = now
+            db.session.commit()
+        return {'success': True, 'order_id': cashfree_order_id, 'reference_id': handoff.reference_id, 'status_code': 200}
+
+    @classmethod
     def confirm_payment(cls, raw_body=None, signature=None, timestamp=None, skip_sig_check=False, data=None):
         """
         Server-to-server payment confirmation endpoint handler.
@@ -279,11 +351,29 @@ class ExternalPaymentService:
                 'status_code': 409
             }
 
-        # 6. Expiry check
+        # 6. Expiry check: Allow reconciliation ONLY for a legitimate payment against an already-created order
         if handoff.is_expired:
-            handoff.status = 'EXPIRED'
-            db.session.commit()
-            return {'success': False, 'error': 'Payment handoff has expired. Please initiate a new claim.', 'status_code': 400}
+            existing_order_for_handoff = Payment.query.filter_by(
+                handoff_reference=handoff.reference_id,
+                cashfree_order_id=cashfree_order_id
+            ).first()
+            can_reconcile = bool(existing_order_for_handoff)
+            if not can_reconcile and data.get('reconcile_existing_order'):
+                order_created_raw = data.get('order_created_at')
+                if order_created_raw:
+                    try:
+                        parsed_created = datetime.fromisoformat(str(order_created_raw).replace('Z', '+00:00'))
+                        if parsed_created.tzinfo is not None:
+                            parsed_created = parsed_created.replace(tzinfo=None)
+                        if parsed_created <= handoff.expires_at:
+                            can_reconcile = True
+                    except Exception:
+                        pass
+            if not can_reconcile:
+                handoff.status = 'EXPIRED'
+                db.session.commit()
+                return {'success': False, 'error': 'Payment handoff has expired. Please initiate a new claim.', 'status_code': 400}
+            logger.info(f"Reconciling verified payment {cashfree_order_id} for expired unconsumed handoff {handoff.reference_id}")
 
         # 7. Association Validation
         if student_id is not None and int(student_id) != handoff.student_id:

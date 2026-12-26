@@ -204,6 +204,14 @@ class Config:
     COMPLETION_FEE_3_MONTH = float(os.environ.get('COMPLETION_FEE_3_MONTH', '1.0'))
 
     # Two-Application Payment Architecture: Anti-Matrix External Payment Handoff
+    USE_EXTERNAL_PAYMENT_HANDOFF = os.environ.get('USE_EXTERNAL_PAYMENT_HANDOFF', 'true').strip().lower() in ('1', 'true', 'yes', 'on')
+    RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT = os.environ.get('RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT', 'true').strip().lower() in ('1', 'true', 'yes', 'on')
+    TEST_PAYMENT_ALLOWED_EMAILS = [
+        e.strip().lower() for e in os.environ.get('TEST_PAYMENT_ALLOWED_EMAILS', 'test.completion@antimatrix.co.in').split(',') if e.strip()
+    ]
+    TEST_PAYMENT_ALLOWED_USER_IDS = [
+        u.strip().upper() for u in os.environ.get('TEST_PAYMENT_ALLOWED_USER_IDS', '').split(',') if u.strip()
+    ]
     EXTERNAL_PAYMENT_SECRET = os.environ.get('EXTERNAL_PAYMENT_SECRET', 'antimatrix-ext-pay-secret-2026-production-v1').strip()
     MAIN_WEBSITE_PAYMENT_URL = os.environ.get('MAIN_WEBSITE_PAYMENT_URL', 'https://antimatrix.co.in/payment/internship').strip()
     EXTERNAL_HANDOFF_EXPIRY_MINUTES = int(os.environ.get('EXTERNAL_HANDOFF_EXPIRY_MINUTES', '10'))

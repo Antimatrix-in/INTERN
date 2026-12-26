@@ -41,6 +41,7 @@ class CashfreePaymentAndCompletionTestCase(unittest.TestCase):
             'CASHFREE_WEBHOOK_SECRET': 'TEST_CF_WEBHOOK_SECRET_789',
             'CASHFREE_ENV': 'sandbox',
             'CASHFREE_API_VERSION': '2023-08-01',
+            'USE_EXTERNAL_PAYMENT_HANDOFF': False,
             'WTF_CSRF_ENABLED': False
         })
 
