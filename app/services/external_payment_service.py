@@ -308,6 +308,16 @@ class ExternalPaymentService:
         amount = data.get('amount')
         currency = str(data.get('currency', 'INR')).upper()
         payment_status = str(data.get('payment_status', '')).upper()
+        gateway_env = str(data.get('gateway_env') or 'sandbox').strip().lower()
+        if gateway_env == 'prod':
+            gateway_env = 'production'
+
+        if current_app.config.get('INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT', False) and gateway_env != 'production':
+            return {
+                'success': False,
+                'error': 'Production Cashfree payment verification is required; sandbox/test payments cannot unlock credentials.',
+                'status_code': 400
+            }
 
         if not handoff_token and not reference_id:
             return {'success': False, 'error': 'Missing handoff_token or reference_id.', 'status_code': 400}
@@ -333,7 +343,11 @@ class ExternalPaymentService:
         # 5. Idempotency Check: Was this exact payment already confirmed?
         if handoff.is_consumed:
             existing_payment = Payment.query.filter_by(cashfree_order_id=cashfree_order_id).first()
-            if existing_payment and existing_payment.internship_id == handoff.internship_id and existing_payment.payment_status == 'paid':
+            env_matches = (
+                not current_app.config.get('INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT', False)
+                or (existing_payment and existing_payment.gateway_env == 'production')
+            )
+            if existing_payment and existing_payment.internship_id == handoff.internship_id and existing_payment.payment_status == 'paid' and env_matches:
                 logger.info(f"Duplicate payment confirmation for order {cashfree_order_id}. Returning idempotent success.")
                 return {
                     'success': True,
@@ -420,6 +434,7 @@ class ExternalPaymentService:
                     status='SUCCESSFUL',
                     payment_status='paid',
                     gateway='cashfree_external',
+                    gateway_env=gateway_env,
                     handoff_reference=handoff.reference_id,
                     paid_at=now,
                     created_at=now,
@@ -433,6 +448,7 @@ class ExternalPaymentService:
                 payment_rec.student_id = handoff.student_id
                 payment_rec.status = 'SUCCESSFUL'
                 payment_rec.payment_status = 'paid'
+                payment_rec.gateway_env = gateway_env
                 payment_rec.transaction_id = str(cf_payment_id)
                 payment_rec.cf_payment_id = str(cf_payment_id)
                 payment_rec.handoff_reference = handoff.reference_id

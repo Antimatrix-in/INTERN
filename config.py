@@ -205,6 +205,7 @@ class Config:
 
     # Two-Application Payment Architecture: Anti-Matrix External Payment Handoff
     USE_EXTERNAL_PAYMENT_HANDOFF = os.environ.get('USE_EXTERNAL_PAYMENT_HANDOFF', 'true').strip().lower() in ('1', 'true', 'yes', 'on')
+    INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT = os.environ.get('INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT', 'false').strip().lower() in ('1', 'true', 'yes', 'on')
     RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT = os.environ.get('RESTRICT_TEMP_FEE_TO_TEST_ACCOUNT', 'true').strip().lower() in ('1', 'true', 'yes', 'on')
     TEST_PAYMENT_ALLOWED_EMAILS = [
         e.strip().lower() for e in os.environ.get('TEST_PAYMENT_ALLOWED_EMAILS', 'test.completion@antimatrix.co.in').split(',') if e.strip()

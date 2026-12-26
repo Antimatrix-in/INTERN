@@ -194,3 +194,70 @@ class FinalCompletionGuardsAndReconciliationTestCase(unittest.TestCase):
         # Certificate download now unlocked for 1-month test track; experience letter 404 (3-month only)
         self.assertEqual(self.client.get('/documents/download/certificate').status_code, 200)
         self.assertEqual(self.client.get('/documents/download/experience_letter').status_code, 404)
+
+    def test_sandbox_payment_rejected_and_ignored_when_production_required(self):
+        intern_id = self._complete_all_milestones('AM-INT-2026-001', with_final_sub_status='APPROVED')
+        self.app.config['INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT'] = True
+        with self.app.app_context():
+            student = Student.query.filter_by(student_uid='AM-INT-2026-001').first()
+            student_id = student.id
+            intern = db.session.get(Internship, intern_id)
+            intern.admin_approval_status = 'APPROVED'
+            intern.status = 'COMPLETED'
+            # Pre-existing sandbox payment row must NOT unlock production certificate check
+            db.session.add(Payment(
+                student_id=student_id,
+                internship_id=intern_id,
+                cashfree_order_id='CF_SBX_OLD_001',
+                amount=1.0,
+                currency='INR',
+                payment_status='paid',
+                status='SUCCESSFUL',
+                gateway='cashfree_external',
+                gateway_env='sandbox',
+            ))
+            db.session.commit()
+            self.assertFalse(intern.is_payment_verified)
+
+        self._login('AM-INT-2026-001')
+        claim = self.client.get('/payment/claim-certificate', headers={'X-Requested-With': 'XMLHttpRequest'}).get_json()
+        ts = str(int(time.time()))
+        sbx_body = json.dumps({
+            'handoff_token': claim['handoff_token'],
+            'reference_id': claim['reference_id'],
+            'student_id': student_id,
+            'internship_id': intern_id,
+            'cashfree_order_id': 'CF_SBX_REJECT_001',
+            'cf_payment_id': 'cf_sbx_1',
+            'amount': 1.0,
+            'currency': 'INR',
+            'payment_status': 'SUCCESS',
+            'gateway_env': 'sandbox',
+        })
+        rej = self.client.post(
+            '/api/external-payment/confirm',
+            data=sbx_body,
+            headers={'Content-Type': 'application/json', 'X-Signature': self._sign(ts, sbx_body), 'X-Timestamp': ts}
+        )
+        self.assertEqual(rej.status_code, 400)
+        self.assertEqual(self.client.get('/documents/download/certificate').status_code, 403)
+
+        prod_body = json.dumps({
+            'handoff_token': claim['handoff_token'],
+            'reference_id': claim['reference_id'],
+            'student_id': student_id,
+            'internship_id': intern_id,
+            'cashfree_order_id': 'CF_PROD_OK_001',
+            'cf_payment_id': 'cf_prod_1',
+            'amount': 1.0,
+            'currency': 'INR',
+            'payment_status': 'SUCCESS',
+            'gateway_env': 'production',
+        })
+        ok = self.client.post(
+            '/api/external-payment/confirm',
+            data=prod_body,
+            headers={'Content-Type': 'application/json', 'X-Signature': self._sign(ts, prod_body), 'X-Timestamp': ts}
+        )
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(self.client.get('/documents/download/certificate').status_code, 200)

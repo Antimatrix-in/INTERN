@@ -268,6 +268,7 @@ class Payment(db.Model):
     currency = db.Column(db.String(10), default='INR', nullable=False)
     payment_status = db.Column(db.String(50), default='paid', nullable=False) # Canonical: 'paid', 'pending', 'failed'
     gateway = db.Column(db.String(50), default='cashfree', nullable=False)
+    gateway_env = db.Column(db.String(20), nullable=True, index=True)
     cf_payment_id = db.Column(db.String(100), nullable=True)
     gateway_response = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
@@ -637,15 +638,18 @@ class Internship(db.Model):
     @property
     def successful_payment(self):
         """Returns verified successful post-completion payment specifically for this internship."""
+        from flask import current_app
         from app.models import Payment
-        pay = Payment.query.filter(
+        q = Payment.query.filter(
             Payment.internship_id == self.id,
             (
                 (Payment.payment_status.in_(['paid', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'completed'])) |
                 (Payment.status.in_(['paid', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'COMPLETED']))
             )
-        ).order_by(Payment.id.desc()).first()
-        return pay
+        )
+        if current_app.config.get('INTERNSHIP_REQUIRE_PRODUCTION_PAYMENT', False):
+            q = q.filter(Payment.gateway_env == 'production')
+        return q.order_by(Payment.id.desc()).first()
 
     @property
     def is_payment_verified(self):
