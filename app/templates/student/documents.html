@@ -25,7 +25,7 @@
   }
 
   .doc-header-copy {
-    max-width: 680px;
+    max-width: 740px;
     min-width: 0;
   }
 
@@ -406,21 +406,23 @@
 
   .doc-modal-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 1.25rem;
     padding: 0.65rem 0.9rem;
     font-size: 0.825rem;
     background: #FFFFFF;
   }
 
-  .doc-modal-row + .doc-modal-row {
+  .doc-modal-row+.doc-modal-row {
     border-top: 1px solid #E2E8F0;
   }
 
   .doc-modal-key {
     color: var(--text-muted);
     font-weight: 400;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .doc-modal-val {
@@ -461,7 +463,7 @@
 
   [data-theme="dark"] .doc-modal-header,
   [data-theme="dark"] .doc-modal-rows,
-  [data-theme="dark"] .doc-modal-row + .doc-modal-row,
+  [data-theme="dark"] .doc-modal-row+.doc-modal-row,
   [data-theme="dark"] .doc-modal-footer {
     border-color: #1E293B;
   }
@@ -522,6 +524,7 @@
     .doc-grid {
       gap: 1rem;
     }
+
     .doc-card {
       padding: 1.25rem;
     }
@@ -531,25 +534,31 @@
     .doc-header-panel {
       padding: 1.2rem;
     }
+
     .doc-page-title {
       font-size: 1.55rem;
     }
+
     .doc-grid {
       grid-template-columns: 1fr;
     }
+
     .doc-payment-indicator-wrap {
       width: 100%;
     }
+
     .doc-payment-indicator {
       width: 100%;
       justify-content: center;
       white-space: normal;
       text-align: center;
     }
+
     .doc-card-actions {
       flex-direction: column;
       align-items: stretch;
     }
+
     .doc-btn,
     .doc-btn-compact {
       width: 100%;
@@ -562,16 +571,21 @@
 {% endblock %}
 
 {% block content %}
-{% set display_uid = (student.student_uid or (student.user.employee_id if student and student.user else '')) if student else '' %}
-{% set display_name = (student.user.full_name if (student and student.user and student.user.full_name) else display_uid) %}
+{% set display_uid = (student.student_uid or (student.user.employee_id if student and student.user else '')) if student
+else '' %}
+{% set display_name = (student.user.full_name if (student and student.user and student.user.full_name) else display_uid)
+%}
 {% set track_title = (internship.plan.title if (internship and internship.plan) else 'Project Internship') %}
 {% set duration_months = (internship.plan.duration_months if (internship and internship.plan) else 1) %}
 {% set is_three_month = (internship and internship.plan and internship.plan.duration_months >= 3) %}
-{% set active_project = (internship.active_assignment.project if (internship and internship.active_assignment and internship.active_assignment.project) else None) %}
+{% set active_project = (internship.active_assignment.project if (internship and internship.active_assignment and
+internship.active_assignment.project) else None) %}
 {% set mentor_name = (internship.assigned_mentor_name if internship else 'Not Assigned') %}
 {% set mentor_email = (internship.assigned_mentor.email if (internship and internship.assigned_mentor) else '') %}
-{% set offer_ref = (offer_issuance.offer_letter_number if (offer_issuance and offer_issuance.offer_letter_number) else '') %}
-{% set offer_role = (offer_issuance.offered_role if (offer_issuance and offer_issuance.offered_role) else track_title) %}
+{% set offer_ref = (offer_issuance.offer_letter_number if (offer_issuance and offer_issuance.offer_letter_number) else
+'') %}
+{% set offer_role = (offer_issuance.offered_role if (offer_issuance and offer_issuance.offered_role) else track_title)
+%}
 
 <div class="doc-centre">
   <!-- 1. Corporate Page Header -->
@@ -585,20 +599,32 @@
 
     <div class="doc-payment-indicator-wrap">
       {% if is_paid %}
-        <span class="doc-payment-indicator state-verified">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-          Payment Verified · Credentials Unlocked
-        </span>
+      <span class="doc-payment-indicator state-verified">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+        Payment Verified · Credentials Unlocked
+      </span>
       {% elif is_eligible %}
-        <a href="{{ url_for('student.claim_certificate') }}" class="doc-payment-indicator state-pending">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-          Payment Required · ₹{{ "%.2f"|format(fee) }} to Unlock
-        </a>
+      <a href="{{ url_for('student.claim_certificate') }}" class="doc-payment-indicator state-pending">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+        Payment Required · ₹{{ "%.2f"|format(fee) }} to Unlock
+      </a>
       {% else %}
-        <span class="doc-payment-indicator state-locked">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-          Completion Verification Pending
-        </span>
+      <span class="doc-payment-indicator state-locked">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        Completion Verification Pending
+      </span>
       {% endif %}
     </div>
   </section>
@@ -610,79 +636,89 @@
     <article class="doc-card" id="docCardCertificate">
       <div class="doc-card-head">
         <div class="doc-icon-box" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="8" r="6"></circle>
             <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
           </svg>
         </div>
         {% if is_paid and (cert_verification or (cert_issued_doc and cert_issued_doc.status == 'ISSUED')) %}
-          <span class="doc-status-label doc-status-issued">Issued</span>
+        <span class="doc-status-label doc-status-issued">Issued</span>
         {% elif is_paid %}
-          <span class="doc-status-label doc-status-available">Available</span>
+        <span class="doc-status-label doc-status-available">Available</span>
         {% elif is_eligible %}
-          <span class="doc-status-label doc-status-pending">Pending Payment</span>
+        <span class="doc-status-label doc-status-pending">Pending Payment</span>
         {% else %}
-          <span class="doc-status-label doc-status-locked">Locked</span>
+        <span class="doc-status-label doc-status-locked">Locked</span>
         {% endif %}
       </div>
 
       <h2 class="doc-card-title">Internship Completion Certificate</h2>
       <p class="doc-card-desc">
-        Official completion credential signed by the Anti-Matrix Technical Board with unique verification ID and public QR verification.
+        Official completion credential signed by the Anti-Matrix Technical Board with unique verification ID and public
+        QR verification.
       </p>
 
       <div class="doc-meta-box">
         {% if is_paid and cert_verification %}
-          <div class="doc-meta-row">
-            <span class="doc-meta-key">Verification ID</span>
-            <span class="doc-meta-val doc-meta-mono">{{ cert_verification.certificate_no }}</span>
-          </div>
-          <div class="doc-meta-row">
-            <span class="doc-meta-key">Issued Date</span>
-            <span class="doc-meta-val">{{ cert_verification.issue_date }}</span>
-          </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Verification ID</span>
+          <span class="doc-meta-val doc-meta-mono">{{ cert_verification.certificate_no }}</span>
+        </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Issued Date</span>
+          <span class="doc-meta-val">{{ cert_verification.issue_date }}</span>
+        </div>
         {% elif is_paid %}
-          <div class="doc-meta-row">
-            <span class="doc-meta-key">Verification Status</span>
-            <span class="doc-meta-val">Ready for PDF & QR Generation</span>
-          </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Verification Status</span>
+          <span class="doc-meta-val">Ready for PDF & QR Generation</span>
+        </div>
         {% elif is_eligible %}
-          <div class="doc-meta-row">
-            <span class="doc-meta-key">Verification Fee</span>
-            <span class="doc-meta-val">
-              {% if fee_breakdown %}
-                Base ₹{{ "%.2f"|format(fee_breakdown.base_amount) }} + {{ "%.0f"|format(fee_breakdown.gst_rate) }}% GST = ₹{{ "%.2f"|format(fee_breakdown.total_amount) }}
-              {% else %}
-                Total ₹{{ "%.2f"|format(fee) }}
-              {% endif %}
-            </span>
-          </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Verification Fee</span>
+          <span class="doc-meta-val">
+            {% if fee_breakdown %}
+            Base ₹{{ "%.2f"|format(fee_breakdown.base_amount) }} + {{ "%.0f"|format(fee_breakdown.gst_rate) }}% GST =
+            ₹{{ "%.2f"|format(fee_breakdown.total_amount) }}
+            {% else %}
+            Total ₹{{ "%.2f"|format(fee) }}
+            {% endif %}
+          </span>
+        </div>
         {% else %}
-          <div class="doc-eligibility-note">
-            Eligibility: Unlocks after all weekly milestones are completed, approved by your administrator, and fee-verified.
-          </div>
+        <div class="doc-eligibility-note">
+          Eligibility: Unlocks after all weekly milestones are completed, approved by your administrator, and
+          fee-verified.
+        </div>
         {% endif %}
       </div>
 
       <div class="doc-card-actions">
         {% if is_paid %}
-          <a href="{{ url_for('student.download_document', doc_type='certificate') }}" class="doc-btn doc-btn-primary">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            Download Certificate (PDF)
-          </a>
-          {% if cert_verification %}
-            <a href="{{ url_for('main.verify_certificate', certificate_id=cert_verification.certificate_no) }}" class="doc-btn doc-btn-secondary doc-btn-compact">
-              Verify QR
-            </a>
-          {% endif %}
+        <a href="{{ url_for('student.download_document', doc_type='certificate') }}" class="doc-btn doc-btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          Download Certificate (PDF)
+        </a>
+        {% if cert_verification %}
+        <a href="{{ url_for('main.verify_certificate', certificate_id=cert_verification.certificate_no) }}"
+          class="doc-btn doc-btn-secondary doc-btn-compact">
+          Verify QR
+        </a>
+        {% endif %}
         {% elif is_eligible %}
-          <a href="{{ url_for('student.claim_certificate') }}" class="doc-btn doc-btn-primary">
-            Pay ₹{{ "%.2f"|format(fee) }} & Unlock Certificate
-          </a>
+        <a href="{{ url_for('student.claim_certificate') }}" class="doc-btn doc-btn-primary">
+          Pay ₹{{ "%.2f"|format(fee) }} & Unlock Certificate
+        </a>
         {% else %}
-          <button type="button" disabled class="doc-btn doc-btn-disabled">
-            Locked — Milestone Approval Required
-          </button>
+        <button type="button" disabled class="doc-btn doc-btn-disabled">
+          Locked — Milestone Approval Required
+        </button>
         {% endif %}
       </div>
     </article>
@@ -691,84 +727,93 @@
     <article class="doc-card" id="docCardExperience">
       <div class="doc-card-head">
         <div class="doc-icon-box" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
             <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
           </svg>
         </div>
         {% if is_three_month %}
-          {% if is_paid and exp_issued_doc and exp_issued_doc.status == 'ISSUED' %}
-            <span class="doc-status-label doc-status-issued">Issued</span>
-          {% elif is_paid %}
-            <span class="doc-status-label doc-status-available">Available</span>
-          {% elif is_eligible %}
-            <span class="doc-status-label doc-status-pending">Pending Payment</span>
-          {% else %}
-            <span class="doc-status-label doc-status-locked">Locked</span>
-          {% endif %}
+        {% if is_paid and exp_issued_doc and exp_issued_doc.status == 'ISSUED' %}
+        <span class="doc-status-label doc-status-issued">Issued</span>
+        {% elif is_paid %}
+        <span class="doc-status-label doc-status-available">Available</span>
+        {% elif is_eligible %}
+        <span class="doc-status-label doc-status-pending">Pending Payment</span>
         {% else %}
-          <span class="doc-status-label doc-status-restricted">Not Eligible</span>
+        <span class="doc-status-label doc-status-locked">Locked</span>
+        {% endif %}
+        {% else %}
+        <span class="doc-status-label doc-status-restricted">Not Eligible</span>
         {% endif %}
       </div>
 
       <h2 class="doc-card-title">Official Experience Letter</h2>
       <p class="doc-card-desc">
-        Formal work experience credential on company letterhead summarizing 3-month industrial tenure, domain scope, and mentor evaluation.
+        Formal work experience credential on company letterhead summarizing 3-month industrial tenure, domain scope, and
+        mentor evaluation.
       </p>
 
       <div class="doc-meta-box">
         {% if is_three_month %}
-          {% if is_paid and exp_issued_doc %}
-            <div class="doc-meta-row">
-              <span class="doc-meta-key">Document No</span>
-              <span class="doc-meta-val doc-meta-mono">{{ exp_issued_doc.document_no }}</span>
-            </div>
-            <div class="doc-meta-row">
-              <span class="doc-meta-key">Track Tenure</span>
-              <span class="doc-meta-val">{{ duration_months }} Months</span>
-            </div>
-          {% elif is_paid %}
-            <div class="doc-meta-row">
-              <span class="doc-meta-key">Eligibility Track</span>
-              <span class="doc-meta-val">{{ duration_months }}-Month Plan · Ready for PDF</span>
-            </div>
-          {% elif is_eligible %}
-            <div class="doc-meta-row">
-              <span class="doc-meta-key">Unlock Condition</span>
-              <span class="doc-meta-val">Included with ₹{{ "%.2f"|format(fee) }} Completion Fee</span>
-            </div>
-          {% else %}
-            <div class="doc-eligibility-note">
-              Eligibility: Requires 3-month track completion, admin approval, and completion fee verification.
-            </div>
-          {% endif %}
+        {% if is_paid and exp_issued_doc %}
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Document No</span>
+          <span class="doc-meta-val doc-meta-mono">{{ exp_issued_doc.document_no }}</span>
+        </div>
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Track Tenure</span>
+          <span class="doc-meta-val">{{ duration_months }} Months</span>
+        </div>
+        {% elif is_paid %}
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Eligibility Track</span>
+          <span class="doc-meta-val">{{ duration_months }}-Month Plan · Ready for PDF</span>
+        </div>
+        {% elif is_eligible %}
+        <div class="doc-meta-row">
+          <span class="doc-meta-key">Unlock Condition</span>
+          <span class="doc-meta-val">Included with ₹{{ "%.2f"|format(fee) }} Completion Fee</span>
+        </div>
         {% else %}
-          <div class="doc-eligibility-note">
-            Eligibility: Available exclusively for the 3-Month Internship Plan (current enrollment: {{ duration_months }}-Month).
-          </div>
+        <div class="doc-eligibility-note">
+          Eligibility: Requires 3-month track completion, admin approval, and completion fee verification.
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="doc-eligibility-note">
+          Eligibility: Available exclusively for the 3-Month Internship Plan (current enrollment: {{ duration_months
+          }}-Month).
+        </div>
         {% endif %}
       </div>
 
       <div class="doc-card-actions">
         {% if is_three_month %}
-          {% if is_paid %}
-            <a href="{{ url_for('student.download_document', doc_type='experience_letter') }}" class="doc-btn doc-btn-primary">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-              Download Experience Letter (PDF)
-            </a>
-          {% elif is_eligible %}
-            <a href="{{ url_for('student.claim_certificate') }}" class="doc-btn doc-btn-secondary">
-              Pay ₹{{ "%.2f"|format(fee) }} & Unlock Credentials
-            </a>
-          {% else %}
-            <button type="button" disabled class="doc-btn doc-btn-disabled">
-              Locked — Completion Required
-            </button>
-          {% endif %}
+        {% if is_paid %}
+        <a href="{{ url_for('student.download_document', doc_type='experience_letter') }}"
+          class="doc-btn doc-btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          Download Experience Letter (PDF)
+        </a>
+        {% elif is_eligible %}
+        <a href="{{ url_for('student.claim_certificate') }}" class="doc-btn doc-btn-secondary">
+          Pay ₹{{ "%.2f"|format(fee) }} & Unlock Credentials
+        </a>
         {% else %}
-          <button type="button" disabled class="doc-btn doc-btn-disabled">
-            Not Eligible — 3-Month Plan Only
-          </button>
+        <button type="button" disabled class="doc-btn doc-btn-disabled">
+          Locked — Completion Required
+        </button>
+        {% endif %}
+        {% else %}
+        <button type="button" disabled class="doc-btn doc-btn-disabled">
+          Not Eligible — 3-Month Plan Only
+        </button>
         {% endif %}
       </div>
     </article>
@@ -777,7 +822,8 @@
     <article class="doc-card" id="docCardOffer">
       <div class="doc-card-head">
         <div class="doc-icon-box" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
             <polyline points="14 2 14 8 20 8"></polyline>
             <line x1="16" y1="13" x2="8" y2="13"></line>
@@ -785,11 +831,11 @@
           </svg>
         </div>
         {% if offer_ref %}
-          <span class="doc-status-label doc-status-issued">Issued</span>
+        <span class="doc-status-label doc-status-issued">Issued</span>
         {% elif internship %}
-          <span class="doc-status-label doc-status-available">Available</span>
+        <span class="doc-status-label doc-status-available">Available</span>
         {% else %}
-          <span class="doc-status-label doc-status-pending">Pending</span>
+        <span class="doc-status-label doc-status-pending">Pending</span>
         {% endif %}
       </div>
 
@@ -809,13 +855,18 @@
         </div>
         <div class="doc-meta-row">
           <span class="doc-meta-key">Onboarding Status</span>
-          <span class="doc-meta-val">{{ (internship.status | replace('_', ' ') | title) if internship else 'Pending Assignment' }}</span>
+          <span class="doc-meta-val">{{ (internship.status | replace('_', ' ') | title) if internship else 'Pending
+            Assignment' }}</span>
         </div>
       </div>
 
       <div class="doc-card-actions">
         <button type="button" class="doc-btn doc-btn-secondary" onclick="openDocModal('offer')">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
           View Offer Details
         </button>
       </div>
@@ -825,22 +876,24 @@
     <article class="doc-card" id="docCardJoining">
       <div class="doc-card-head">
         <div class="doc-icon-box" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
             <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
             <circle cx="8.5" cy="7" r="4"></circle>
             <polyline points="17 11 19 13 23 9"></polyline>
           </svg>
         </div>
         {% if internship %}
-          <span class="doc-status-label doc-status-available">Available</span>
+        <span class="doc-status-label doc-status-available">Available</span>
         {% else %}
-          <span class="doc-status-label doc-status-pending">Pending</span>
+        <span class="doc-status-label doc-status-pending">Pending</span>
         {% endif %}
       </div>
 
       <h2 class="doc-card-title">Official Joining Letter</h2>
       <p class="doc-card-desc">
-        Induction credential confirming your allocated Employee ID, assigned technical mentor, and internship commencement date.
+        Induction credential confirming your allocated Employee ID, assigned technical mentor, and internship
+        commencement date.
       </p>
 
       <div class="doc-meta-box">
@@ -860,7 +913,11 @@
 
       <div class="doc-card-actions">
         <button type="button" class="doc-btn doc-btn-secondary" onclick="openDocModal('joining')">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+          </svg>
           View Joining Details
         </button>
       </div>
@@ -870,14 +927,19 @@
 </div>
 
 <!-- Corporate Document Details Modal -->
-<div id="docDetailModal" class="doc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="docModalTitle" aria-hidden="true">
+<div id="docDetailModal" class="doc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="docModalTitle"
+  aria-hidden="true">
   <div class="doc-modal-dialog">
     <div class="doc-modal-header">
       <div class="doc-modal-title-group">
         <h3 id="docModalTitle" class="doc-modal-title">Document Details</h3>
       </div>
       <button type="button" class="doc-modal-close" aria-label="Close modal" onclick="closeDocModal()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
       </button>
     </div>
     <div class="doc-modal-body">
